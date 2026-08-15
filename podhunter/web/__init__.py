@@ -25,7 +25,11 @@ SESSION_COOKIE = "ph_session"
 def create_app(config: Optional[Config] = None, db_path: Optional[str] = None) -> Flask:
     config = config or CONFIG
     if db_path:
-        config.db_path = Path(db_path)
+        # Kept as a string, not wrapped in Path: Path() collapses the double
+        # slash in a DSN ("postgresql://..." -> "postgresql:/..."), which made
+        # connect() fall through to the SQLite branch and silently create a
+        # file named after the DSN.
+        config.db_path = str(db_path)
 
     app = Flask(__name__, template_folder="templates", static_folder="static")
     app.config["PODHUNTER"] = config

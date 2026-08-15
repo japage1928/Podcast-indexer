@@ -31,7 +31,7 @@ from ..models import ParsedFeed, QualityResult
 from ..repo.admin import AuditRepo, DiscoveryRepo, FeedRepo, JobRepo, ModerationRepo
 from ..repo.episodes import EpisodeRepo
 from ..repo.podcasts import PodcastRepo
-from ..search.sqlite_fts import SqliteSearchBackend
+from ..search.sql import backend_for
 from . import dedupe, quality
 from .http import HttpClient, HttpError
 from .platforms import classify_platform, search_links
@@ -95,7 +95,7 @@ class Crawler:
         self.episodes = EpisodeRepo(conn)
         self.moderation = ModerationRepo(conn)
         self.audit = AuditRepo(conn)
-        self.search = SqliteSearchBackend(conn, config)
+        self.search = backend_for(conn, config)
 
     # ---------------------------------------------------------- 1. discovery --
 
@@ -390,7 +390,7 @@ class Crawler:
             "network": channel.network,
             "website_url": channel.website_url,
             "language": channel.language or (language if language != "und" else None),
-            "explicit": 1 if channel.explicit else 0,
+            "explicit": bool(channel.explicit),
             "copyright": channel.copyright,
             "owner_name": channel.owner_name,
             "owner_email": channel.owner_email,
@@ -444,11 +444,10 @@ class Crawler:
             return
         from datetime import datetime, timedelta, timezone
 
-        try:
-            published = datetime.strptime(last[:19], "%Y-%m-%dT%H:%M:%S").replace(
-                tzinfo=timezone.utc
-            )
-        except (ValueError, TypeError):
+        from ..db import as_datetime
+
+        published = as_datetime(last)
+        if published is None:
             return
         stale = published < datetime.now(timezone.utc) - timedelta(days=365)
         target = "inactive" if stale else "active"

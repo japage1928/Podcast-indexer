@@ -216,6 +216,10 @@ create table episodes (
   title          text,
   description    text,
   published_at   timestamptz,
+  -- Epoch mirror of published_at. Denormalized on purpose: ordering, cadence
+  -- and gap arithmetic are shared with the SQLite backend, and one integer
+  -- column keeps that SQL identical on both rather than forking the queries.
+  published_ts   bigint,
   duration_s     integer,
   episode_number integer,
   season         integer,
@@ -234,8 +238,8 @@ create table episodes (
   item_hash      text not null,
   unique (podcast_id, guid)
 );
-create index idx_episodes_podcast on episodes(podcast_id, published_at desc nulls last);
-create index idx_episodes_published on episodes(published_at desc nulls last);
+create index idx_episodes_podcast on episodes(podcast_id, published_ts desc nulls last);
+create index idx_episodes_published on episodes(published_ts desc nulls last);
 create index idx_episodes_availability on episodes(availability);
 
 create table episode_revisions (
@@ -283,9 +287,13 @@ create table social_links (
 
 -- auth_id links to Supabase Auth. Kept nullable so the crawler, seed scripts
 -- and admin tooling can create users without going through GoTrue.
+--
+-- The foreign key to auth.users lives in 002_policies.sql, not here: this file
+-- is deliberately plain Postgres so it runs on any instance -- a local dev
+-- database, a CI container, RDS -- and not only on Supabase.
 create table users (
   id            bigint generated always as identity primary key,
-  auth_id       uuid unique references auth.users(id) on delete cascade,
+  auth_id       uuid unique,
   public_id     text not null unique,
   email         text not null unique,
   password_hash text,               -- null when Supabase Auth owns the credential
@@ -306,38 +314,9 @@ alter table duplicate_candidates
   add constraint duplicate_candidates_resolver_fk
   foreign key (resolved_by) references users(id) on delete set null;
 
--- ---------------------------------------------------------- RLS helpers --
+-- RLS helper functions live in 002_policies.sql: they call auth.uid(), which
+-- only exists on Supabase.
 
--- Maps the Supabase Auth session to our internal bigint user id. STABLE so
--- Postgres evaluates it once per statement rather than once per row, which
--- matters because nearly every policy in 002_policies.sql calls it.
-create or replace function public.current_user_id()
-returns bigint
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select id from public.users where auth_id = auth.uid();
-$$;
-
-create or replace function public.is_staff()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(
-    (select role in ('admin', 'moderator') from public.users where auth_id = auth.uid()),
-    false
-  );
-$$;
-
-revoke execute on function public.current_user_id() from public;
-revoke execute on function public.is_staff() from public;
-grant execute on function public.current_user_id() to anon, authenticated;
-grant execute on function public.is_staff() to anon, authenticated;
 
 -- Only needed if you keep Pod Hunter's own sessions. If Supabase Auth issues
 -- the JWTs, drop this table.
@@ -449,13 +428,14 @@ create table events (
   platform    text,
   position    integer,
   weight      numeric not null default 1.0,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  created_ts  bigint not null            -- epoch mirror; see episodes.published_ts
 );
-create index idx_events_user on events(user_id, created_at desc) where user_id is not null;
-create index idx_events_anon on events(anon_id, created_at desc) where anon_id is not null;
-create index idx_events_podcast on events(podcast_id, created_at desc);
-create index idx_events_kind on events(kind, created_at desc);
-create index idx_events_query on events(created_at desc) where kind in ('search','search_click');
+create index idx_events_user on events(user_id, created_ts desc) where user_id is not null;
+create index idx_events_anon on events(anon_id, created_ts desc) where anon_id is not null;
+create index idx_events_podcast on events(podcast_id, created_ts desc);
+create index idx_events_kind on events(kind, created_ts desc);
+create index idx_events_query on events(created_ts desc) where kind in ('search','search_click');
 
 -- Rollup caches over `events`. Rebuildable at any time.
 create table podcast_metrics (

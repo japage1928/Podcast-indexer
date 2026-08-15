@@ -25,14 +25,25 @@ python3 -m podhunter.cli serve
 
 ## Stack
 
-Python 3.9+, Flask, SQLite. One runtime dependency (Flask); HTTP, RSS parsing,
-search, quality scoring and recommendations are all standard library. No build
-step, no CDN, no client-side framework — the product is search and browse, both
-of which are faster rendered on the server.
+Python 3.9+, Flask, and either SQLite or PostgreSQL. Flask is the only required
+dependency (psycopg only if you use Postgres); HTTP, RSS parsing, search,
+quality scoring and recommendations are all standard library. No build step, no
+CDN, no client-side framework — the product is search and browse, both of which
+are faster rendered on the server.
 
-SQLite is a considered choice, not a shortcut. A read-mostly directory handles
-millions of rows in one file with no operations, and FTS5 is real full-text
-search. When it stops being enough, the two seams below are where you replace it.
+`connect()` takes a file path or a `postgres://` DSN and the application is
+identical either way:
+
+```bash
+python3 -m podhunter.cli serve                                  # SQLite
+DATABASE_URL='postgresql://...' python3 -m podhunter.cli serve  # Supabase
+```
+
+SQLite is the default because a read-mostly directory handles millions of rows
+in one file with no operations at all. Postgres is there for when you want
+managed hosting, connection pooling and concurrent writers. See
+`supabase/README.md` for the schema, Row Level Security, and what the port
+changed.
 
 ## Layout
 
@@ -40,15 +51,17 @@ search. When it stops being enough, the two seams below are where you replace it
 podhunter/
   config.py            tunable weights: ranking, quality, signals, trending
   models.py            the shapes passed between layers
-  db/schema.py         the canonical schema, with the reasoning inline
+  db/schema.py         the SQLite schema, with the reasoning inline
+  db/dialect.py        one SQL surface over SQLite and Postgres
   repo/                all SQL lives here — podcasts, episodes, users, events, admin
   ingest/              http, rss, quality, dedupe, platforms, pipeline
-  search/              backend interface, sqlite_fts implementation, ranking
+  search/              backend interface, SQLite + Postgres implementations, ranking
   recommend/engine.py  profiles, affinity, shelves
   web/                 routes, templates, one stylesheet
   notifications.py     new-episode and discovery fan-out
   cli.py               operator commands
-tests/                 180 tests, fully offline
+supabase/              Postgres schema + Row Level Security
+tests/                 180 tests, offline, runnable on either backend
 ```
 
 ## Data model
@@ -192,11 +205,18 @@ audit log. Every mutation writes an audit row.
 ## Testing
 
 ```bash
-python3 -m unittest discover -s tests -t .
+python3 -m unittest discover -s tests -t .                     # SQLite,  ~12s
+
+PODHUNTER_TEST_DSN='postgresql://...' \
+  python3 -m unittest discover -s tests -t .                   # Postgres, ~41s
 ```
 
 180 tests, entirely offline — a fixture feed generator and a fake transport
-stand in for the network, so the whole crawler runs in about eleven seconds.
+stand in for the network, so the whole crawler runs in about twelve seconds.
+
+**The same 180 tests run against both databases.** That is the point of the
+dialect layer in `db/dialect.py`: testing on SQLite while shipping on Postgres
+would mean the tests stop testing what actually runs.
 
 They cover the QA list from the spec: malformed feeds and bare ampersands, Atom,
 feed URL changes, renames, artwork and network changes, deleted episodes,
@@ -242,6 +262,9 @@ Stated plainly rather than left to be discovered:
 - **Display advertising.** Sponsored podcast placement is built; general display
   and native ad slots are not.
 - **Semantic/vector search and any ML ranking.** By design — see the seam above.
+- **Connection pooling.** One connection per request, closed on teardown. Fine
+  behind Supabase's transaction-mode pooler; put a pool in front if you connect
+  directly and traffic grows.
 - **Verification against live feeds.** This was built in a sandbox with no
   outbound network access, so the crawler has been exercised extensively against
   generated fixtures but never against a real podcast host. Expect to find

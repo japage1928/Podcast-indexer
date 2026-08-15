@@ -31,8 +31,8 @@ class FeedRepo:
         now = utc_now()
         with self.conn:
             self.conn.execute(
-                "INSERT OR IGNORE INTO feeds (url, podcast_id, role, discovered_via, "
-                "discovered_at, next_crawl_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO feeds (url, podcast_id, role, discovered_via, "
+                "discovered_at, next_crawl_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (url, podcast_id, role, source, now, now),
             )
         row = self.conn.execute("SELECT id FROM feeds WHERE url = ?", (url,)).fetchone()
@@ -115,8 +115,8 @@ class FeedRepo:
                       status: Optional[int]) -> bool:
         with self.conn:
             cursor = self.conn.execute(
-                "INSERT OR IGNORE INTO feed_snapshots (feed_id, fetched_at, http_status, "
-                "body_hash, body) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO feed_snapshots (feed_id, fetched_at, http_status, "
+                "body_hash, body) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (feed_id, utc_now(), status, body_hash, body),
             )
         return cursor.rowcount > 0
@@ -187,8 +187,8 @@ class DiscoveryRepo:
             return False
         with self.conn:
             cursor = self.conn.execute(
-                "INSERT OR IGNORE INTO discovery_queue (url, source, referrer, queued_at) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO discovery_queue (url, source, referrer, queued_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (url, source, referrer, utc_now()),
             )
         return cursor.rowcount > 0
@@ -238,12 +238,12 @@ class JobRepo:
 
     def start(self, stage: str, feed_id: Optional[int] = None) -> int:
         with self.conn:
-            cursor = self.conn.execute(
+            new_id = self.conn.insert_id(
                 "INSERT INTO crawl_jobs (stage, feed_id, status, started_at) "
                 "VALUES (?, ?, 'running', ?)",
                 (stage, feed_id, utc_now()),
             )
-        return int(cursor.lastrowid)
+        return new_id
 
     def finish(self, job_id: int, status: str, items: int = 0,
                error: Optional[str] = None, duration_ms: Optional[int] = None) -> None:
@@ -290,13 +290,13 @@ class ModerationRepo:
                    reporter_id: Optional[int] = None, podcast_id: Optional[int] = None,
                    episode_id: Optional[int] = None, review_id: Optional[int] = None) -> int:
         with self.conn:
-            cursor = self.conn.execute(
+            new_id = self.conn.insert_id(
                 "INSERT INTO reports (reporter_id, podcast_id, episode_id, review_id, "
                 "reason, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (reporter_id, podcast_id, episode_id, review_id, reason,
                  (detail or "")[:2000], utc_now()),
             )
-        return int(cursor.lastrowid)
+        return new_id
 
     def reports(self, status: str = "open", limit: int = 50) -> List[sqlite3.Row]:
         return self.conn.execute(
@@ -370,8 +370,8 @@ class ModerationRepo:
         low, high = sorted((int(podcast_id), int(other_id)))
         with self.conn:
             self.conn.execute(
-                "INSERT OR IGNORE INTO duplicate_candidates (podcast_id, other_id, "
-                "confidence, signals, created_at) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO duplicate_candidates (podcast_id, other_id, "
+                "confidence, signals, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (low, high, confidence, json.dumps(signals, default=str), utc_now()),
             )
 
@@ -415,8 +415,8 @@ class ClaimRepo:
                evidence: Optional[str] = None) -> int:
         with self.conn:
             self.conn.execute(
-                "INSERT OR IGNORE INTO creator_claims (podcast_id, user_id, method, evidence, "
-                "verification_token, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO creator_claims (podcast_id, user_id, method, evidence, "
+                "verification_token, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (podcast_id, user_id, method, (evidence or "")[:2000],
                  secrets.token_urlsafe(16), utc_now()),
             )
@@ -482,8 +482,8 @@ class ClaimRepo:
             )
             if approve:
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO podcast_owners (podcast_id, user_id, granted_at, "
-                    "claim_id) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO podcast_owners (podcast_id, user_id, granted_at, "
+                    "claim_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
                     (int(claim["podcast_id"]), int(claim["user_id"]), now, claim_id),
                 )
 
@@ -509,13 +509,13 @@ class ClaimRepo:
     def submit_metadata(self, podcast_id: int, user_id: int, field: str,
                         value: str, requires_review: bool = True) -> int:
         with self.conn:
-            cursor = self.conn.execute(
+            new_id = self.conn.insert_id(
                 "INSERT INTO metadata_submissions (podcast_id, user_id, field, value, "
                 "requires_review, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (podcast_id, user_id, field, value, 1 if requires_review else 0,
+                (podcast_id, user_id, field, value, bool(requires_review),
                  "pending" if requires_review else "applied", utc_now()),
             )
-        return int(cursor.lastrowid)
+        return new_id
 
     def pending_submissions(self, limit: int = 50) -> List[sqlite3.Row]:
         return self.conn.execute(
@@ -556,7 +556,7 @@ class SponsorRepo:
                target_category_id: Optional[int] = None, starts_at: Optional[str] = None,
                ends_at: Optional[str] = None, daily_cap: Optional[int] = None) -> int:
         with self.conn:
-            cursor = self.conn.execute(
+            new_id = self.conn.insert_id(
                 """
                 INSERT INTO sponsored_campaigns (podcast_id, advertiser_id, name, placement,
                     target_category_id, target_query, starts_at, ends_at, daily_cap, created_at)
@@ -565,7 +565,7 @@ class SponsorRepo:
                 (podcast_id, advertiser_id, name, placement, target_category_id,
                  (target_query or None), starts_at, ends_at, daily_cap, utc_now()),
             )
-        return int(cursor.lastrowid)
+        return new_id
 
     def active_for(self, placement: str, query: Optional[str] = None,
                    category_id: Optional[int] = None, limit: int = 1) -> List[sqlite3.Row]:
@@ -669,7 +669,7 @@ class CategoryRepo:
     def all(self, interests_only: bool = False) -> List[sqlite3.Row]:
         sql = "SELECT * FROM categories"
         if interests_only:
-            sql += " WHERE is_interest = 1"
+            sql += " WHERE is_interest = TRUE"
         sql += " ORDER BY sort_order, name"
         return self.conn.execute(sql).fetchall()
 
@@ -690,18 +690,18 @@ class CategoryRepo:
 
     def create(self, name: str, slug: str, is_interest: bool = True) -> int:
         with self.conn:
-            cursor = self.conn.execute(
+            new_id = self.conn.insert_id(
                 "INSERT INTO categories (slug, name, is_interest, sort_order) "
                 "VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories))",
-                (slug, name, 1 if is_interest else 0),
+                (slug, name, bool(is_interest)),
             )
-        return int(cursor.lastrowid)
+        return new_id
 
     def update(self, category_id: int, name: str, is_interest: bool) -> None:
         with self.conn:
             self.conn.execute(
                 "UPDATE categories SET name = ?, is_interest = ? WHERE id = ?",
-                (name, 1 if is_interest else 0, category_id),
+                (name, bool(is_interest), category_id),
             )
 
     def delete(self, category_id: int) -> None:

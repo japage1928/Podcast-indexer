@@ -347,10 +347,13 @@ def _simulate_activity(conn: sqlite3.Connection, demo_user_id: int) -> None:
             """
             INSERT INTO events (user_id, anon_id, kind, podcast_id, query, platform,
                                 weight, created_at, created_ts)
-            VALUES (?, ?, ?, ?, ?, ?, 1.0,
-                    strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch'), ?)
+            VALUES (?, ?, ?, ?, ?, ?, 1.0, ?, ?)
             """,
-            [(u, a, k, p, q, pl, ts, ts) for u, a, k, p, q, pl, ts in batch],
+            # created_at is formatted in Python rather than by the database:
+            # strftime(..., 'unixepoch') is SQLite-only.
+            [(u, a, k, p, q, pl,
+              datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), ts)
+             for u, a, k, p, q, pl, ts in batch],
         )
 
     # Give the demo account a believable library.

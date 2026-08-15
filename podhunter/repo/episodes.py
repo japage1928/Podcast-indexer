@@ -101,7 +101,7 @@ class EpisodeRepo:
     def platform_links(self, episode_id: int) -> List[dict]:
         rows = self.conn.execute(
             "SELECT platform, url, source FROM platform_links "
-            "WHERE episode_id = ? AND available = 1",
+            "WHERE episode_id = ? AND available = TRUE",
             (episode_id,),
         ).fetchall()
         return sort_platforms([dict(row) for row in rows])
@@ -178,7 +178,7 @@ class EpisodeRepo:
         values = (
             episode.title, episode.description, published_at, published_ts,
             episode.duration_s, episode.episode_number, episode.season,
-            episode.episode_type, 1 if episode.explicit else 0,
+            episode.episode_type, bool(episode.explicit),
             episode.audio_url, episode.audio_type, episode.audio_bytes,
             episode.page_url, episode.image_url,
         )
@@ -247,7 +247,7 @@ class EpisodeRepo:
                 )
             if was_unavailable:
                 self.conn.execute(
-                    "UPDATE platform_links SET available = 1 WHERE episode_id = ?",
+                    "UPDATE platform_links SET available = TRUE WHERE episode_id = ?",
                     (episode_id,),
                 )
         return "restored" if was_unavailable else "updated"
@@ -281,7 +281,7 @@ class EpisodeRepo:
             )
             # Do not keep offering links to something that is gone (spec §8).
             self.conn.execute(
-                "UPDATE platform_links SET available = 0, last_checked = ? "
+                "UPDATE platform_links SET available = FALSE, last_checked = ? "
                 "WHERE episode_id IN (%s)" % placeholders,
                 [now] + missing,
             )
@@ -356,13 +356,13 @@ class EpisodeRepo:
                 if not link.get("url") or not link.get("platform"):
                     continue
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO platform_links "
+                    "INSERT INTO platform_links "
                     "(podcast_id, episode_id, platform, url, source, available, created_at) "
-                    "VALUES (NULL, ?, ?, ?, ?, 1, ?)",
+                    "VALUES (NULL, ?, ?, ?, ?, TRUE, ?) ON CONFLICT DO NOTHING",
                     (episode_id, link["platform"], link["url"], link.get("source", "rss"), now),
                 )
                 self.conn.execute(
-                    "UPDATE platform_links SET available = 1 "
+                    "UPDATE platform_links SET available = TRUE "
                     "WHERE episode_id = ? AND platform = ? AND url = ?",
                     (episode_id, link["platform"], link["url"]),
                 )

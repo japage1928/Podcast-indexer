@@ -21,7 +21,7 @@ from ..repo.episodes import EpisodeRepo
 from ..repo.events import EventRepo
 from ..repo.podcasts import PodcastRepo
 from ..repo.users import UserRepo
-from ..search.sqlite_fts import SqliteSearchBackend
+from ..search.sql import backend_for
 from .views import current_user
 
 bp = Blueprint("admin", __name__)
@@ -130,7 +130,7 @@ def podcast_detail(podcast_id: int):
                 "network": request.form.get("network"),
                 "website_url": request.form.get("website_url"),
             }, source="admin")
-            SqliteSearchBackend(g.conn, g.config).index_podcast(podcast_id)
+            backend_for(g.conn, g.config).index_podcast(podcast_id)
             audit("podcast.edit", "podcast", podcast_id, {"fields": changed})
             flash("Updated %d field(s)." % len(changed))
         elif action == "merge":
@@ -156,7 +156,7 @@ def podcast_detail(podcast_id: int):
             audit("podcast.refresh", "podcast", podcast_id)
             flash("Refreshed %d feed(s)." % len(feeds))
         elif action == "reindex":
-            backend = SqliteSearchBackend(g.conn, g.config)
+            backend = backend_for(g.conn, g.config)
             backend.index_podcast(podcast_id)
             backend.index_podcast_episodes(podcast_id)
             audit("podcast.reindex", "podcast", podcast_id)
@@ -255,7 +255,7 @@ def run_crawler():
         count = crawler.recompute_analytics()
         flash("Recomputed metrics for %d podcast(s)." % count)
     elif mode == "reindex":
-        count = SqliteSearchBackend(g.conn, g.config).rebuild()
+        count = backend_for(g.conn, g.config).rebuild()
         flash("Reindexed %d document(s)." % count)
     else:
         summary = crawler.crawl_due(limit=request.form.get("limit", 25, type=int))

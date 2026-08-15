@@ -70,55 +70,73 @@ Ranking above the relevance score is unchanged: `search/ranking.py` blends
 relevance, engagement, freshness and personalization in Python and does not care
 where relevance came from.
 
-## What is NOT done: the Python data layer
+## The Python data layer
 
-The schema is ported. **The application's SQL is not.** `podhunter/repo/*` and
-`podhunter/search/sqlite_fts.py` are written in SQLite dialect and will not run
-against Postgres unchanged. Measured surface:
+**Ported and tested.** `podhunter/db/dialect.py` gives the repositories one SQL
+surface over both backends, and `connect()` takes either a file path or a
+`postgres://` DSN:
 
-| Construct | Count | Postgres form |
-| --- | --- | --- |
-| `?` placeholders | ~598 | `%s` (psycopg) |
-| `INSERT OR IGNORE` | 18 | `INSERT ... ON CONFLICT DO NOTHING` |
-| `strftime(...)` | 10 | `now()`, `date_trunc` |
-| `cursor.lastrowid` | 9 | `INSERT ... RETURNING id` |
-| `IS ?` (null-safe compare) | 8 | `IS NOT DISTINCT FROM %s` |
-| `PRAGMA` | 7 | not applicable |
-| `UPDATE OR IGNORE` | 4 | `ON CONFLICT DO NOTHING` or a guarded `WHERE` |
-| `MATCH` / `bm25()` | 5 | `@@` / `ts_rank_cd` |
-| `GROUP_CONCAT` | 1 | `string_agg` |
-| `substr(created_at,1,10)` | 1 | `date_trunc('day', created_at)` |
+```bash
+export DATABASE_URL='postgresql://...supabase.co:5432/postgres'
+python3 -m podhunter.cli --db "$DATABASE_URL" demo
+python3 -m podhunter.cli --db "$DATABASE_URL" serve
+```
 
-Seven files are affected: `db/__init__.py`, `repo/{admin,episodes,podcasts,users}.py`,
-`search/{backend,sqlite_fts}.py`.
+The same 180 tests run against either backend, which is how the port was
+validated rather than assumed:
 
-That is a real piece of work, not a find-and-replace — roughly a day. The
-repository pattern is what makes it tractable: all SQL is already confined to
-those seven files, and the 180 tests define the expected behaviour, so a
-`PostgresSearchBackend` and a psycopg-flavoured repo set can be validated
-against the same suite.
+```bash
+python3 -m unittest discover -s tests -t .                    # SQLite,  ~12s
+PODHUNTER_TEST_DSN='postgresql://...' \
+  python3 -m unittest discover -s tests -t .                  # Postgres, ~41s
+```
 
-## Netlify
+Only four things genuinely differ, and they live in `dialect.py`: `?` vs `%s`
+placeholders, `IS ?` vs `IS NOT DISTINCT FROM`, `GROUP_CONCAT` vs `string_agg`,
+and `substr(ts,1,10)` vs `to_char`. Everything else is written once — both
+databases support `ON CONFLICT DO NOTHING/DO UPDATE` and `RETURNING`, which
+removed most of the expected work.
 
-**Netlify cannot host the Flask app.** Netlify Functions run JavaScript/TypeScript
-and Go; Python is not a supported runtime. The crawler is worse — it is a
-long-running job that would not fit in a function's execution window regardless
-of language.
+Search picks its implementation from the dialect: `SqliteSearchBackend` (FTS5 +
+bm25) and `PostgresSearchBackend` (tsvector + `ts_rank_cd`) share a base class
+and differ only in the match predicate, the relevance expression, relevance
+normalization, and index rebuild.
 
-Workable shapes, cheapest first:
+### Bugs the port surfaced
 
-1. **Keep Python, move hosting.** Flask on Render / Railway / Fly.io, Postgres on
-   Supabase, crawler as a scheduled worker on the same host. Nothing is
-   rewritten; only `DATABASE_URL` and the repo dialect change. Netlify is unused.
-2. **Netlify for the frontend only.** A JS frontend on Netlify talking to
-   Supabase through PostgREST (RLS is already written for exactly this), with the
-   crawler on a small worker somewhere. The Flask templates get rewritten; the
-   Python ingest pipeline survives untouched.
-3. **Supabase-native.** Edge Functions (Deno) plus `pg_cron` for scheduling. This
-   means rewriting the crawler in TypeScript — the RSS parser, quality scorer and
-   deduplication logic are about 1,200 lines of the most load-bearing code in the
-   project, so this is the most expensive path and I would not pick it first.
+Real defects, not translation friction — several were latent on SQLite too:
 
-Option 1 preserves everything already built and tested. Option 2 is reasonable if
-a JS frontend matters to you. Either way Supabase stays as the database, and both
-files here apply as written.
+| Bug | Why it mattered |
+| --- | --- |
+| `Path()` applied to a DSN | Collapses `postgresql://` to `postgresql:/`, so `connect()` fell through to SQLite and silently created a *file named after the DSN*. Everything "worked" against the wrong database. Now rejected loudly. |
+| Bare columns beside aggregates | `SELECT query, COUNT(*) ... GROUP BY LOWER(query)` — SQLite picks an arbitrary row, Postgres refuses. Three queries were relying on undefined behaviour. |
+| `? IS NULL OR id > ?` | Postgres cannot infer a parameter's type when it only appears in `IS NULL`. Replaced with a portable `COALESCE`. |
+| Booleans as `0`/`1` | SQLite has no boolean type; Postgres rejects `smallint` for `boolean`. |
+| Timestamps assumed to be strings | Postgres returns `datetime`; `value[:19]` raised, and the failure was swallowed by a bare `except`, so shows silently never went inactive. |
+| `%` inside SQL literals | psycopg scans for placeholders without tracking quoting, so `LIKE '%'` raised. |
+| Idle-in-transaction connections | psycopg with `autocommit=False` opens a transaction on the *first read* and holds it. A read-mostly web app accumulates connections that block DDL, `VACUUM` and `TRUNCATE`. Now autocommit, with explicit transactions around writes. |
+
+### Connections
+
+The app opens one connection per request and closes it on teardown. That is fine
+behind Supabase's pooler (port 6543, transaction mode) and fine at low volume
+directly (port 5432). If you go direct and traffic grows, put a pool in front —
+`connect()` is the single place that would change.
+
+## Hosting
+
+Netlify cannot run this: Netlify Functions support JavaScript/TypeScript and Go,
+not Python, and the crawler is a long-running job that would not fit in a
+function's execution window regardless of language.
+
+Anywhere that runs a Python process works — Render, Railway, Fly.io, a VM. Two
+things to deploy:
+
+```bash
+gunicorn wsgi:app                                  # the web app
+python3 -m podhunter.cli crawl --limit 200         # the crawler, on a schedule
+python3 -m podhunter.cli notify                    # daily
+```
+
+Both read `DATABASE_URL`, so pointing them at Supabase is configuration, not
+code. An hourly `crawl` and a daily `notify` is a complete production schedule.

@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional
 
 from ..config import CONFIG, RankingWeights
+from ..db import as_datetime
 from ..models import EpisodeHit, PodcastHit
 
 SORT_MODES = (
@@ -56,11 +57,8 @@ def freshness(last_published: Optional[str], now: Optional[datetime] = None) -> 
     if not last_published:
         return 0.15
     now = now or datetime.now(timezone.utc)
-    try:
-        published = datetime.strptime(last_published[:19], "%Y-%m-%dT%H:%M:%S").replace(
-            tzinfo=timezone.utc
-        )
-    except (ValueError, TypeError):
+    published = as_datetime(last_published)
+    if published is None:
         return 0.15
     days = max(0.0, (now - published).total_seconds() / 86400.0)
     if days <= 7:
@@ -135,10 +133,17 @@ def apply_episodes(hits: List[EpisodeHit], affinity: Optional[Dict[int, float]] 
     return sorted(hits, key=lambda h: -h.score)
 
 
-def _date_key(value: Optional[str]) -> str:
-    """Sort key that puts newest first and undated last."""
-    return "" if not value else "".join(chr(255 - ord(c)) if ord(c) < 255 else c
-                                        for c in value[:19])
+def _date_key(value) -> str:
+    """Sort key that puts newest first and undated last.
+
+    Normalizes through `as_datetime` first: the column arrives as ISO text from
+    SQLite and as a datetime from Postgres, and slicing a datetime raises.
+    """
+    moment = as_datetime(value)
+    if moment is None:
+        return ""
+    text = moment.strftime("%Y-%m-%dT%H:%M:%S")
+    return "".join(chr(255 - ord(c)) if ord(c) < 255 else c for c in text)
 
 
 def diversify(hits: Iterable[PodcastHit], max_per_network: int = 3) -> List[PodcastHit]:

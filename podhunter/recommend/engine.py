@@ -334,7 +334,10 @@ class Recommender:
 
         category_rows = self.conn.execute(
             """
-            SELECT pc2.podcast_id AS id, COUNT(*) AS shared, m.popularity
+            -- MAX() rather than a bare column: popularity is functionally dependent
+            -- on the grouped id, but only SQLite lets you say so implicitly.
+            SELECT pc2.podcast_id AS id, COUNT(*) AS shared,
+                   MAX(m.popularity) AS popularity
             FROM podcast_categories pc1
             JOIN podcast_categories pc2 ON pc2.category_id = pc1.category_id
                                        AND pc2.podcast_id != pc1.podcast_id
@@ -342,7 +345,7 @@ class Recommender:
             LEFT JOIN podcast_metrics m ON m.podcast_id = pc2.podcast_id
             WHERE pc1.podcast_id = ? AND p.status = 'active' AND p.merged_into IS NULL
             GROUP BY pc2.podcast_id
-            ORDER BY shared DESC, m.popularity DESC
+            ORDER BY shared DESC, popularity DESC
             LIMIT ?
             """,
             (podcast_id, limit * 5),

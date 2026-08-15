@@ -112,7 +112,10 @@ class EventRepo:
         else:
             return []
         rows = self.conn.execute(
-            "SELECT query, MAX(created_ts) AS seen FROM events "
+            # MIN(query) picks a representative spelling for the group. SQLite
+            # allows a bare column here and silently picks one; Postgres does
+            # not, and being explicit is right either way.
+            "SELECT MIN(query) AS query, MAX(created_ts) AS seen FROM events "
             "WHERE %s AND kind = 'search' AND query IS NOT NULL AND query != '' "
             "GROUP BY LOWER(query) ORDER BY seen DESC LIMIT ?" % where,
             params + [limit],
@@ -122,7 +125,7 @@ class EventRepo:
     def top_queries(self, days: int = 7, limit: int = 20) -> List[sqlite3.Row]:
         return self.conn.execute(
             """
-            SELECT query, COUNT(*) AS searches,
+            SELECT MIN(query) AS query, COUNT(*) AS searches,
                    SUM(CASE WHEN kind = 'search_click' THEN 1 ELSE 0 END) AS clicks
             FROM events
             WHERE kind IN ('search', 'search_click') AND created_ts >= ?
@@ -148,7 +151,8 @@ class EventRepo:
         return {row["kind"]: int(row["n"]) for row in rows}
 
     def daily_counts(self, kind: Optional[str] = None, days: int = 30) -> List[sqlite3.Row]:
-        sql = ["SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM events "
+        sql = ["SELECT %s AS day, COUNT(*) AS n FROM events "
+               % self.conn.dialect.day_bucket("created_at"),
                "WHERE created_ts >= ?"]
         params: List = [utc_ts() - days * 86400]
         if kind:

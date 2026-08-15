@@ -21,6 +21,46 @@
 --   no client access operations tables — feeds, crawl jobs, validations,
 --                    duplicates, submissions, audit log, settings, events
 
+-- ---------------------------------------------------------- RLS helpers --
+
+-- Maps the Supabase Auth session to our internal bigint user id. STABLE so
+-- Postgres evaluates it once per statement rather than once per row, which
+-- matters because nearly every policy in 002_policies.sql calls it.
+create or replace function public.current_user_id()
+returns bigint
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select id from public.users where auth_id = auth.uid();
+$$;
+
+create or replace function public.is_staff()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (select role in ('admin', 'moderator') from public.users where auth_id = auth.uid()),
+    false
+  );
+$$;
+
+revoke execute on function public.current_user_id() from public;
+revoke execute on function public.is_staff() from public;
+grant execute on function public.current_user_id() to anon, authenticated;
+grant execute on function public.is_staff() to anon, authenticated;
+
+-- --------------------------------------------------- link to Supabase Auth ---
+-- Held here rather than in 001 so the base schema stays portable Postgres.
+
+alter table users drop constraint if exists users_auth_fk;
+alter table users add constraint users_auth_fk
+  foreign key (auth_id) references auth.users(id) on delete cascade;
+
 -- ---------------------------------------------------------------- enable ---
 
 alter table categories             enable row level security;

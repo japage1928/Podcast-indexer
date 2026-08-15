@@ -15,7 +15,7 @@ from podhunter.search.ranking import (
     normalize_relevance,
 )
 from podhunter.models import PodcastHit
-from podhunter.search.sqlite_fts import SqliteSearchBackend
+from podhunter.search.sql import backend_for
 
 
 class MatchQueryTest(unittest.TestCase):
@@ -132,7 +132,7 @@ class SearchIntegrationTest(unittest.TestCase):
                 ],
             ), "application/rss+xml")
         crawl(self.conn, FakeTransport(routes), list(routes))
-        self.backend = SqliteSearchBackend(self.conn)
+        self.backend = backend_for(self.conn)
 
     def search(self, query, **kwargs):
         return self.backend.search_podcasts(query, SearchFilters(**kwargs), 20, 0)
@@ -258,7 +258,7 @@ class SponsoredSeparationTest(unittest.TestCase):
                          link="https://b.example.com"), "application/rss+xml"),
         }
         crawl(self.conn, FakeTransport(routes), list(routes))
-        self.backend = SqliteSearchBackend(self.conn)
+        self.backend = backend_for(self.conn)
         self.sponsors = SponsorRepo(self.conn)
 
     def test_campaign_does_not_change_organic_order(self):
@@ -310,7 +310,7 @@ class ScaleSmokeTest(unittest.TestCase):
         from podhunter.repo.podcasts import PodcastRepo
 
         podcasts = PodcastRepo(conn)
-        backend = SqliteSearchBackend(conn)
+        backend = backend_for(conn)
         for index in range(400):
             podcast_id = podcasts.create("Show Number %d" % index)
             podcasts.upsert_current(podcast_id, {

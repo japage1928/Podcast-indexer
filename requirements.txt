@@ -1,3 +1,7 @@
 # Pod Hunter runtime dependencies.
 # Everything else — HTTP, RSS parsing, search, scoring — is standard library.
 Flask>=3.0,<4.0
+
+# Only needed when DATABASE_URL points at Postgres/Supabase.
+# SQLite needs nothing beyond the standard library.
+psycopg[binary]>=3.1; python_version >= "3.8"

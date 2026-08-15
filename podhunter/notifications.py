@@ -35,7 +35,7 @@ def fan_out_new_episodes(conn: sqlite3.Connection, max_per_user: int = 20) -> in
         FROM follows f
         JOIN users u ON u.id = f.user_id
         LEFT JOIN podcast_current c ON c.podcast_id = f.podcast_id
-        WHERE f.notify = 1 AND u.notify_new_episodes = 1 AND u.status = 'active'
+        WHERE f.notify = TRUE AND u.notify_new_episodes = TRUE AND u.status = 'active'
         """
     ).fetchall()
 
@@ -49,11 +49,12 @@ def fan_out_new_episodes(conn: sqlite3.Connection, max_per_user: int = 20) -> in
             """
             SELECT id, public_id, title FROM episodes
             WHERE podcast_id = ? AND availability = 'available'
-              AND (? IS NULL OR id > ?)
+              -- COALESCE rather than `? IS NULL OR id > ?`: Postgres cannot
+              -- infer a type for a parameter that only appears in `IS NULL`.
+              AND id > COALESCE(?, 0)
             ORDER BY published_ts DESC LIMIT 25
             """,
-            (int(row["podcast_id"]), row["last_notified_episode_id"],
-             row["last_notified_episode_id"]),
+            (int(row["podcast_id"]), row["last_notified_episode_id"]),
         ).fetchall()
         if not episodes:
             continue
@@ -101,8 +102,8 @@ def fan_out_discovery(conn: sqlite3.Connection, limit: int = 50) -> int:
     created = 0
 
     candidates = conn.execute(
-        "SELECT id FROM users WHERE notify_discovery = 1 AND status = 'active' "
-        "AND personalization_enabled = 1 LIMIT ?",
+        "SELECT id FROM users WHERE notify_discovery = TRUE AND status = 'active' "
+        "AND personalization_enabled = TRUE LIMIT ?",
         (limit,),
     ).fetchall()
 

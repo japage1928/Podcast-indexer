@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -124,8 +125,47 @@ class FakeTransport:
 
 
 def fresh_db(tmp_path=None):
-    """A migrated, seeded database. In-memory unless a path is given."""
+    """A migrated, seeded, empty database.
+
+    In-memory SQLite by default. Set PODHUNTER_TEST_DSN to a Postgres URL and
+    the whole suite runs against Postgres instead -- which is the point of the
+    dialect layer: the same 180 tests decide whether the port is correct.
+    """
+    dsn = os.environ.get("PODHUNTER_TEST_DSN")
+    if dsn:
+        return _fresh_postgres(dsn)
     return connect(tmp_path or ":memory:")
+
+
+_PG = {"conn": None, "tables": None}
+
+
+def _fresh_postgres(dsn):
+    """Truncate rather than recreate: the schema is expensive, the rows are not.
+
+    One connection is reused for the whole run. Opening a fresh one per test
+    deadlocks: tests do not close their connections, psycopg leaves each one
+    idle-in-transaction after a read, and TRUNCATE needs an ACCESS EXCLUSIVE
+    lock that those idle transactions never release.
+    """
+    from podhunter.db import seed_categories
+
+    conn = _PG["conn"]
+    if conn is None:
+        conn = connect(dsn)
+        _PG["conn"] = conn
+        _PG["tables"] = [
+            row["tablename"] for row in conn.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+            ).fetchall()
+        ]
+    conn.rollback()          # discard whatever the previous test left open
+    if _PG["tables"]:
+        with conn:
+            conn.execute("TRUNCATE %s RESTART IDENTITY CASCADE"
+                         % ", ".join('"%s"' % t for t in _PG["tables"]))
+        seed_categories(conn)
+    return conn
 
 
 def crawl(conn, transport, urls, workers=1):

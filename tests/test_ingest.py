@@ -393,9 +393,9 @@ class IngestLifecycleTest(unittest.TestCase):
             {"guid": "old-2", "title": "Older", "days_ago": 930},
         ]))
         self.assertEqual(self.podcasts.get(self.podcast_id)["status"], "inactive")
-        from podhunter.search.sqlite_fts import SqliteSearchBackend
+        from podhunter.search.sql import backend_for
 
-        hits, _ = SqliteSearchBackend(self.conn).search_podcasts("Test Show", None, 10, 0)
+        hits, _ = backend_for(self.conn).search_podcasts("Test Show", None, 10, 0)
         self.assertTrue(hits, "inactive podcasts must remain findable")
 
     def test_publishing_cadence_is_computed(self):

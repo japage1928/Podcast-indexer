@@ -22,8 +22,12 @@ def new_public_id() -> str:
 
 
 class UserRepo:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn):
         self.conn = conn
+        # `podcast_id IS ?` matches NULL to NULL on SQLite; Postgres spells
+        # the same thing `IS NOT DISTINCT FROM`.
+        self._pod_is = conn.dialect.null_safe_eq("podcast_id")
+        self._ep_is = conn.dialect.null_safe_eq("episode_id")
 
     # -------------------------------------------------------------- accounts --
 
@@ -32,13 +36,13 @@ class UserRepo:
         email = email.strip().lower()
         now = utc_now()
         with self.conn:
-            cursor = self.conn.execute(
+            new_id = self.conn.insert_id(
                 "INSERT INTO users (public_id, email, password_hash, display_name, role, "
                 "created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (new_public_id(), email, generate_password_hash(password),
                  display_name or email.split("@")[0], role, now),
             )
-        return int(cursor.lastrowid)
+        return new_id
 
     def get(self, user_id: int) -> Optional[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -68,7 +72,11 @@ class UserRepo:
             "display_name", "personalization_enabled", "notify_new_episodes",
             "notify_discovery", "notify_frequency", "onboarded_at", "status", "role",
         }
-        updates = {key: value for key, value in fields.items() if key in allowed}
+        boolean = {"personalization_enabled", "notify_new_episodes", "notify_discovery"}
+        updates = {
+            key: (bool(value) if key in boolean else value)
+            for key, value in fields.items() if key in allowed
+        }
         if not updates:
             return
         assignments = ", ".join("%s = ?" % key for key in updates)
@@ -142,8 +150,8 @@ class UserRepo:
         with self.conn:
             self.conn.execute("DELETE FROM user_interests WHERE user_id = ?", (user_id,))
             self.conn.executemany(
-                "INSERT OR IGNORE INTO user_interests (user_id, category_id, created_at) "
-                "VALUES (?, ?, ?)",
+                "INSERT INTO user_interests (user_id, category_id, created_at) "
+                "VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                 [(user_id, int(cid), now) for cid in category_ids],
             )
             self.conn.execute(
@@ -175,8 +183,8 @@ class UserRepo:
             raise ValueError("save needs a podcast_id or episode_id")
         with self.conn:
             cursor = self.conn.execute(
-                "INSERT OR IGNORE INTO saves (user_id, podcast_id, episode_id, created_at) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO saves (user_id, podcast_id, episode_id, created_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (user_id, podcast_id, episode_id, utc_now()),
             )
         return cursor.rowcount > 0
@@ -185,22 +193,22 @@ class UserRepo:
                episode_id: Optional[int] = None) -> None:
         with self.conn:
             self.conn.execute(
-                "DELETE FROM saves WHERE user_id = ? AND podcast_id IS ? AND episode_id IS ?",
+                "DELETE FROM saves WHERE user_id = ? AND %s AND %s" % (self._pod_is, self._ep_is),
                 (user_id, podcast_id, episode_id),
             )
 
     def is_saved(self, user_id: int, podcast_id: Optional[int] = None,
                  episode_id: Optional[int] = None) -> bool:
         return self.conn.execute(
-            "SELECT 1 FROM saves WHERE user_id = ? AND podcast_id IS ? AND episode_id IS ?",
+            "SELECT 1 FROM saves WHERE user_id = ? AND %s AND %s" % (self._pod_is, self._ep_is),
             (user_id, podcast_id, episode_id),
         ).fetchone() is not None
 
     def follow(self, user_id: int, podcast_id: int) -> bool:
         with self.conn:
             cursor = self.conn.execute(
-                "INSERT OR IGNORE INTO follows (user_id, podcast_id, created_at) "
-                "VALUES (?, ?, ?)",
+                "INSERT INTO follows (user_id, podcast_id, created_at) "
+                "VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                 (user_id, podcast_id, utc_now()),
             )
         return cursor.rowcount > 0
@@ -285,7 +293,7 @@ class UserRepo:
         # enforced by two *partial* indexes (see the note in db/schema.py), and
         # a single ON CONFLICT clause cannot target both of them.
         existing = self.conn.execute(
-            "SELECT id FROM reviews WHERE user_id = ? AND podcast_id IS ? AND episode_id IS ?",
+            "SELECT id FROM reviews WHERE user_id = ? AND %s AND %s" % (self._pod_is, self._ep_is),
             (user_id, podcast_id, episode_id),
         ).fetchone()
 
@@ -298,12 +306,11 @@ class UserRepo:
                 )
                 review_id = int(existing["id"])
             else:
-                cursor = self.conn.execute(
+                review_id = self.conn.insert_id(
                     "INSERT INTO reviews (user_id, podcast_id, episode_id, rating, title, "
                     "body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (user_id, podcast_id, episode_id, int(rating), title, body, now, now),
                 )
-                review_id = int(cursor.lastrowid)
 
         self.refresh_rating(podcast_id=podcast_id, episode_id=episode_id)
         return review_id
@@ -323,7 +330,7 @@ class UserRepo:
     def my_review(self, user_id: int, podcast_id: Optional[int] = None,
                   episode_id: Optional[int] = None) -> Optional[sqlite3.Row]:
         return self.conn.execute(
-            "SELECT * FROM reviews WHERE user_id = ? AND podcast_id IS ? AND episode_id IS ?",
+            "SELECT * FROM reviews WHERE user_id = ? AND %s AND %s" % (self._pod_is, self._ep_is),
             (user_id, podcast_id, episode_id),
         ).fetchone()
 
@@ -380,8 +387,8 @@ class UserRepo:
             raise ValueError("unknown feedback action: %s" % action)
         with self.conn:
             self.conn.execute(
-                "INSERT OR IGNORE INTO recommendation_feedback "
-                "(user_id, podcast_id, category_id, action, created_at) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO recommendation_feedback "
+                "(user_id, podcast_id, category_id, action, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 (user_id, podcast_id, category_id, action, utc_now()),
             )
 
@@ -424,12 +431,12 @@ class UserRepo:
                          body: Optional[str] = None, podcast_id: Optional[int] = None,
                          episode_id: Optional[int] = None) -> int:
         with self.conn:
-            cursor = self.conn.execute(
+            new_id = self.conn.insert_id(
                 "INSERT INTO notifications (user_id, kind, podcast_id, episode_id, title, "
                 "body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (user_id, kind, podcast_id, episode_id, title, body, utc_now()),
             )
-        return int(cursor.lastrowid)
+        return new_id
 
     def notifications(self, user_id: int, limit: int = 50,
                       unread_only: bool = False) -> List[sqlite3.Row]:

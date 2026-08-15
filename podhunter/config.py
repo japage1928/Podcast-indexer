@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Tuple, Union
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = Path(os.environ.get("PODHUNTER_DB", PROJECT_ROOT / "podhunter.db"))
@@ -143,7 +143,8 @@ class TrendingConfig:
 
 @dataclass
 class Config:
-    db_path: Path = DEFAULT_DB_PATH
+    # A filesystem path (SQLite) or a postgres:// DSN.
+    db_path: Union[str, Path] = DEFAULT_DB_PATH
     user_agent: str = USER_AGENT
     request_timeout: float = 20.0
     crawl_interval_s: int = 86_400

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
+from ..db import as_datetime
 from ..ingest.platforms import platform_label
 from ..repo.episodes import cadence_label
 
@@ -37,16 +38,7 @@ def duration(seconds: Optional[int]) -> str:
 
 
 def _parse(value) -> Optional[datetime]:
-    if not value:
-        return None
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    try:
-        return datetime.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S").replace(
-            tzinfo=timezone.utc
-        )
-    except (ValueError, TypeError):
-        return None
+    return as_datetime(value)
 
 
 def ago(value) -> str:

@@ -24,7 +24,7 @@ from ..repo.events import EventRepo
 from ..repo.podcasts import PodcastRepo
 from ..repo.users import UserRepo
 from ..search.ranking import SORT_MODES, apply, apply_episodes, diversify
-from ..search.sqlite_fts import SqliteSearchBackend, timed_search
+from ..search.sql import backend_for, timed_search
 from . import ANON_COOKIE, SESSION_COOKIE, anon_id
 
 bp = Blueprint("public", __name__)
@@ -41,7 +41,7 @@ def repos():
         "users": UserRepo(conn),
         "events": EventRepo(conn, g.config),
         "categories": CategoryRepo(conn),
-        "search": SqliteSearchBackend(conn, g.config),
+        "search": backend_for(conn, g.config),
         "recommender": Recommender(conn, g.config),
         "moderation": ModerationRepo(conn),
         "claims": ClaimRepo(conn),

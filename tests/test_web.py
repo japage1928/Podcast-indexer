@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import unittest
 
 from tests.helpers import FakeTransport, crawl, feed_xml
@@ -15,8 +16,18 @@ from podhunter.web import create_app
 
 
 def build_app(tmpdir):
-    db_path = str(tmpdir / "web.db")
-    conn = connect(db_path)
+    """A populated app. Runs on Postgres too when PODHUNTER_TEST_DSN is set."""
+    dsn = os.environ.get("PODHUNTER_TEST_DSN")
+    if dsn:
+        # Each test class builds its own fixture, so start from empty -- the
+        # Postgres database is shared across the whole run.
+        from tests.helpers import _fresh_postgres
+
+        db_path = dsn
+        conn = _fresh_postgres(dsn)
+    else:
+        db_path = str(tmpdir / "web.db")
+        conn = connect(db_path)
     routes = {}
     for index, (title, author, category) in enumerate([
         ("Field Notes History", "Eleanor Vance", "History"),
@@ -37,7 +48,8 @@ def build_app(tmpdir):
     users = UserRepo(conn)
     users.create("user@example.com", "password123", "Reader")
     users.create("admin@example.com", "password123", "Boss", role="admin")
-    conn.close()
+    if not dsn:
+        conn.close()
 
     config = Config()
     config.db_path = db_path
@@ -313,9 +325,7 @@ class ColdStartTest(unittest.TestCase):
 
 
 def _one(db_path, sql):
-    import sqlite3
-
-    conn = sqlite3.connect(db_path)
+    conn = connect(db_path)
     try:
         return conn.execute(sql).fetchone()[0]
     finally:
@@ -323,9 +333,7 @@ def _one(db_path, sql):
 
 
 def _all(db_path, sql):
-    import sqlite3
-
-    conn = sqlite3.connect(db_path)
+    conn = connect(db_path)
     try:
         return conn.execute(sql).fetchall()
     finally:

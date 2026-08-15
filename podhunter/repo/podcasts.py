@@ -121,7 +121,7 @@ class PodcastRepo:
         sql = ("SELECT platform, url, source, available FROM platform_links "
                "WHERE podcast_id = ? AND episode_id IS NULL")
         if not include_unavailable:
-            sql += " AND available = 1"
+            sql += " AND available = TRUE"
         rows = self.conn.execute(sql, (podcast_id,)).fetchall()
         return sort_platforms([dict(row) for row in rows])
 
@@ -180,18 +180,17 @@ class PodcastRepo:
         now = utc_now()
         slug = self._unique_slug(slugify(title))
         with self.conn:
-            cursor = self.conn.execute(
+            podcast_id = self.conn.insert_id(
                 "INSERT INTO podcasts (public_id, slug, status, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (new_public_id(), slug, status, now, now),
             )
-            podcast_id = int(cursor.lastrowid)
             self.conn.execute(
                 "INSERT INTO podcast_current (podcast_id, title, updated_at) VALUES (?, ?, ?)",
                 (podcast_id, title, now),
             )
             self.conn.execute(
-                "INSERT OR IGNORE INTO podcast_metrics (podcast_id) VALUES (?)", (podcast_id,)
+                "INSERT INTO podcast_metrics (podcast_id) VALUES (?) ON CONFLICT DO NOTHING", (podcast_id,)
             )
         return podcast_id
 
@@ -286,9 +285,9 @@ class PodcastRepo:
                     continue
                 category_ids.append(category_id)
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO podcast_categories "
-                    "(podcast_id, category_id, is_primary) VALUES (?, ?, ?)",
-                    (podcast_id, category_id, 1 if position == 0 else 0),
+                    "INSERT INTO podcast_categories "
+                    "(podcast_id, category_id, is_primary) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                    (podcast_id, category_id, position == 0),
                 )
         if category_ids:
             primary = self.conn.execute(
@@ -332,13 +331,13 @@ class PodcastRepo:
                 # is a partial index (see db/schema.py), which ON CONFLICT
                 # cannot infer here.
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO platform_links "
+                    "INSERT INTO platform_links "
                     "(podcast_id, episode_id, platform, url, source, available, created_at) "
-                    "VALUES (?, NULL, ?, ?, ?, 1, ?)",
+                    "VALUES (?, NULL, ?, ?, ?, TRUE, ?) ON CONFLICT DO NOTHING",
                     (podcast_id, platform, url, link.get("source", "rss"), now),
                 )
                 self.conn.execute(
-                    "UPDATE platform_links SET available = 1, source = ? "
+                    "UPDATE platform_links SET available = TRUE, source = ? "
                     "WHERE podcast_id = ? AND platform = ? AND url = ?",
                     (link.get("source", "rss"), podcast_id, platform, url),
                 )
@@ -348,7 +347,7 @@ class PodcastRepo:
     def mark_link_unavailable(self, link_id: int) -> None:
         with self.conn:
             self.conn.execute(
-                "UPDATE platform_links SET available = 0, last_checked = ? WHERE id = ?",
+                "UPDATE platform_links SET available = FALSE, last_checked = ? WHERE id = ?",
                 (utc_now(), link_id),
             )
 
@@ -358,8 +357,8 @@ class PodcastRepo:
                 if not link.get("url"):
                     continue
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO social_links (podcast_id, network, url) "
-                    "VALUES (?, ?, ?)",
+                    "INSERT INTO social_links (podcast_id, network, url) "
+                    "VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                     (podcast_id, link.get("network", "web"), link["url"]),
                 )
 
@@ -378,12 +377,16 @@ class PodcastRepo:
         moved = {"episodes": 0, "feeds": 0, "follows": 0, "saves": 0}
         with self.conn:
             # Episodes move unless the target already has that GUID.
+            # Portable equivalent of SQLite's UPDATE OR IGNORE: skip rows whose
+            # move would collide with one the target already has.
             cursor = self.conn.execute(
                 """
-                UPDATE OR IGNORE episodes SET podcast_id = ?
-                WHERE podcast_id = ?
+                UPDATE episodes SET podcast_id = ?
+                WHERE podcast_id = ? AND NOT EXISTS (
+                    SELECT 1 FROM episodes other
+                    WHERE other.podcast_id = ? AND other.guid = episodes.guid)
                 """,
-                (target_id, source_id),
+                (target_id, source_id, target_id),
             )
             moved["episodes"] = cursor.rowcount
             cursor = self.conn.execute(
@@ -392,18 +395,24 @@ class PodcastRepo:
             )
             moved["feeds"] = cursor.rowcount
             cursor = self.conn.execute(
-                "UPDATE OR IGNORE follows SET podcast_id = ? WHERE podcast_id = ?",
-                (target_id, source_id),
+                "UPDATE follows SET podcast_id = ? WHERE podcast_id = ? AND NOT EXISTS ("
+                "  SELECT 1 FROM follows other WHERE other.user_id = follows.user_id "
+                "  AND other.podcast_id = ?)",
+                (target_id, source_id, target_id),
             )
             moved["follows"] = cursor.rowcount
             cursor = self.conn.execute(
-                "UPDATE OR IGNORE saves SET podcast_id = ? WHERE podcast_id = ?",
-                (target_id, source_id),
+                "UPDATE saves SET podcast_id = ? WHERE podcast_id = ? AND NOT EXISTS ("
+                "  SELECT 1 FROM saves other WHERE other.user_id = saves.user_id "
+                "  AND other.podcast_id = ?)",
+                (target_id, source_id, target_id),
             )
             moved["saves"] = cursor.rowcount
             self.conn.execute(
-                "UPDATE OR IGNORE reviews SET podcast_id = ? WHERE podcast_id = ?",
-                (target_id, source_id),
+                "UPDATE reviews SET podcast_id = ? WHERE podcast_id = ? AND NOT EXISTS ("
+                "  SELECT 1 FROM reviews other WHERE other.user_id = reviews.user_id "
+                "  AND other.podcast_id = ?)",
+                (target_id, source_id, target_id),
             )
             self.conn.execute(
                 "UPDATE events SET podcast_id = ? WHERE podcast_id = ?",

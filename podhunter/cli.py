@@ -23,12 +23,15 @@ from .notifications import fan_out_new_episodes
 from .repo.admin import DiscoveryRepo, FeedRepo
 from .repo.events import EventRepo
 from .repo.users import UserRepo
-from .search.sqlite_fts import SqliteSearchBackend
+from .search.sql import backend_for
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="podhunter", description="Pod Hunter operations")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    # NOT type=Path: Path() collapses "postgresql://" to "postgresql:/",
+    # which makes connect() treat a DSN as a SQLite filename.
+    parser.add_argument("--db", default=str(DEFAULT_DB_PATH),
+                        help="SQLite file path or postgres:// DSN")
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("init", help="create or migrate the database")
@@ -145,7 +148,7 @@ def _dispatch(args, conn) -> int:
         return 0
 
     if args.command == "reindex":
-        print("Reindexed %d document(s)." % SqliteSearchBackend(conn, CONFIG).rebuild())
+        print("Reindexed %d document(s)." % backend_for(conn, CONFIG).rebuild())
         return 0
 
     if args.command == "notify":
