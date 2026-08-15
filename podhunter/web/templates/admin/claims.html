@@ -1,0 +1,37 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Creator claims{% endblock %}
+
+{% block admin_content %}
+<h1 class="mb">Creator claims</h1>
+<p class="muted small mb">
+  Verification method is intentionally open — approve only when you have actually
+  confirmed ownership out of band. Approving grants the account management access
+  to that podcast.
+</p>
+
+<div class="table-wrap panel">
+  <table>
+    <thead><tr><th>Podcast</th><th>Claimant</th><th>Method</th><th>Evidence</th><th>Token</th><th>When</th><th></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td><a href="/admin/podcast/{{ row['podcast_id'] }}">{{ row['podcast_title'] }}</a></td>
+          <td>{{ row['display_name'] or '—' }}<div class="tiny faint">{{ row['email'] }}</div></td>
+          <td><span class="tag">{{ row['method'] or 'unspecified' }}</span></td>
+          <td class="small muted truncate" style="max-width:280px">{{ row['evidence'] or '—' }}</td>
+          <td class="mono tiny">{{ (row['verification_token'] or '')[:10] }}</td>
+          <td class="faint nowrap">{{ row['created_at']|ago }}</td>
+          <td class="nowrap">
+            <form method="post" class="row">
+              <input type="hidden" name="claim_id" value="{{ row['id'] }}">
+              <input type="text" name="note" placeholder="Note" style="width:110px">
+              <button class="btn sm primary" type="submit" name="decision" value="approve">Verify</button>
+              <button class="btn sm" type="submit" name="decision" value="reject">Reject</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="7" class="faint">No pending claims.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

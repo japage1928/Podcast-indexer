@@ -1,23 +1,18 @@
-# Podcast feeds to index, one URL per line. `#` starts a comment.
+# Candidate URLs for the discovery queue, one per line. `#` starts a comment.
 #
-# These are shows that publish <podcast:transcript> links in their RSS, which
-# is what this tool needs. Feeds change their minds about transcripts, so
-# verify before relying on any of them:
+# These may be RSS feeds or ordinary websites — the discovery stage fetches
+# each one, sniffs whether it is a feed, and if not looks for a
+# <link rel="alternate" type="application/rss+xml"> to follow.
 #
-#     python3 main.py check-feeds
+#   python3 -m podhunter.cli seed feeds.txt
+#   python3 -m podhunter.cli crawl
 #
-# That prints, per feed, how many episodes carry a transcript link and in which
-# formats -- and writes nothing to the database.
+# Shows below publish transcripts and rich Podcasting 2.0 metadata, which makes
+# them good first targets. They have NOT been verified against the live
+# internet (see "Not built in V1" in the README), so run check the crawl output
+# before trusting any of them.
 
-# Buzzsprout's own show. Buzzsprout auto-generates transcripts and publishes
-# them as podcast:transcript, so this feed is a reliable smoke test.
 https://feeds.buzzsprout.com/231452.rss
-
-# Podcasting 2.0 -- the show run by the people who defined the transcript tag.
 https://feeds.buzzsprout.com/1538779.rss
-
-# The Changelog. Long, technical, human-edited transcripts.
 https://changelog.com/podcast/feed
-
-# LINUX Unplugged (Jupiter Broadcasting), hosted on Fireside.
 https://feeds.fireside.fm/linuxunplugged/rss

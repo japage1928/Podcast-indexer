@@ -1,260 +1,249 @@
-# Podcast moment-search (v1)
+# Pod Hunter
 
-Ingest podcast RSS feeds that already publish transcripts, chunk those
-transcripts into timestamped moments, index them with SQLite FTS5, and search
-them.
+A podcast and episode discovery engine. It crawls RSS feeds, builds a canonical
+database with full history, indexes everything for search, and learns from what
+people actually do with it.
 
-Python 3.8+ and the standard library. No pip install, no services, one file on
-disk.
+Pod Hunter does not host audio. It helps you find a show and sends you to where
+you already listen.
 
 ```bash
-python3 main.py check-feeds          # which feeds actually ship transcripts
-python3 main.py sync                 # fetch, store, chunk, index
-python3 main.py search "the thing you half remember hearing"
+pip install -r requirements.txt
+python3 -m podhunter.cli demo      # sample data through the real pipeline
+python3 -m podhunter.cli serve     # http://127.0.0.1:5000
 ```
 
-```
- 1. [01:32] 1: Search Infrastructure
-    Test Signals  2024-03-05
-    Underneath all of it you are still building an [inverted] [index], the same...
-    https://example.com/podcast/1?t=92
-```
+The demo signs you in as `demo@podhunter.local` / `demodemo` (admin).
 
-From Python:
+For real data:
 
-```python
-from podcast_indexer import search
-
-for moment in search("prompt caching", limit=5):
-    print(moment.timestamp, moment.episode_title, moment.deep_link)
+```bash
+python3 -m podhunter.cli seed feeds.txt   # queue feeds or websites
+python3 -m podhunter.cli crawl            # discover -> fetch -> ... -> index
+python3 -m podhunter.cli serve
 ```
 
-## Feeds to test against
+## Stack
 
-`feeds.txt` ships with four shows that publish `<podcast:transcript>` links.
-**Verify before trusting any of them** — shows turn transcripts on and off, and
-I could not reach the open internet from the sandbox this was built in, so
-these are from knowledge rather than a live check:
+Python 3.9+, Flask, SQLite. One runtime dependency (Flask); HTTP, RSS parsing,
+search, quality scoring and recommendations are all standard library. No build
+step, no CDN, no client-side framework — the product is search and browse, both
+of which are faster rendered on the server.
 
-| Feed | Why |
-| --- | --- |
-| `https://feeds.buzzsprout.com/231452.rss` | Buzzcast, Buzzsprout's own show. Buzzsprout auto-generates transcripts, so this is the most reliable smoke test. |
-| `https://feeds.buzzsprout.com/1538779.rss` | Podcasting 2.0, by the people who defined the transcript tag. |
-| `https://changelog.com/podcast/feed` | The Changelog. Long, human-edited, technical. |
-| `https://feeds.fireside.fm/linuxunplugged/rss` | LINUX Unplugged, on Fireside. |
-
-`check-feeds` tells you the truth in one command and writes nothing:
-
-```
-$ python3 main.py check-feeds
-https://feeds.buzzsprout.com/231452.rss
-  Buzzcast
-  120 episode(s), 118 with a <podcast:transcript> link (98%)
-  formats: text/vtt x118
-  sample:  https://.../transcript.vtt
-```
-
-Any feed reporting `no transcripts declared` is not usable until v1.5 adds
-Whisper. If none of the four work, search Podcast Index for shows with the
-transcript tag and drop their URLs into `feeds.txt`.
-
-## Schema
-
-The database splits in half, and that split is the main design decision.
-
-**Raw** — everything from the network, kept as close to the wire as practical.
-Only `sync` writes here.
-
-| Table | Holds |
-| --- | --- |
-| `feeds` | Feed identity plus the ETag/Last-Modified from the last fetch. |
-| `feed_snapshots` | Byte-exact feed bodies, one row per *distinct* body. |
-| `raw_episodes` | Parsed item fields **and** `raw_item_xml`, the original `<item>`. |
-| `transcript_refs` | Every `<podcast:transcript>` the feed declared. |
-| `raw_transcripts` | Transcript bodies verbatim — VTT, SRT, JSON or HTML, unparsed. |
-| `transcript_status` | Per-episode outcome: fetched, none declared, error. |
-
-**Derived** — everything computed. `index --rebuild` deletes all of it and
-recreates it from the raw tables with zero network calls.
-
-| Table | Holds |
-| --- | --- |
-| `chunks` | The searchable moments: text, `start_ms`, `end_ms`, speaker. |
-| `chunks_fts` | FTS5 index over `chunks`. |
-| `index_state` | Which chunker version produced each transcript's chunks. |
-
-Why it is built this way:
-
-- **Dedup lives in the schema, not in code.** `UNIQUE(feed_id, guid)` on
-  `raw_episodes` is the dedup rule. Re-running sync updates in place; it cannot
-  insert a second copy even if the sync logic has a bug.
-
-- **Raw bodies are stored so chunking can be wrong.** Chunk size is a guess and
-  you will want to change it. Because the transcript body is on disk,
-  re-chunking every episode is `index --rebuild`, which takes seconds and
-  touches no network. Storing only chunks would mean re-downloading everything
-  to change one parameter.
-
-- **`feed_snapshots` is deduplicated on a content hash**, so re-syncing a quiet
-  feed adds no rows. It exists so a parser bug found later can be replayed
-  against the exact bytes that triggered it.
-
-- **`transcript_refs` is separate from `raw_transcripts`** — what was declared
-  versus what was actually downloaded. That distinction is what lets sync
-  notice when a feed swaps in a new transcript URL for an old episode.
-
-- **FTS5 is external-content** (`content='chunks'`). The text is stored once in
-  `chunks`; the index holds only terms. Triggers keep the two in sync,
-  including deletes, so `DELETE FROM chunks` cleans up the index correctly.
-
-- **The tokenizer is `porter unicode61 remove_diacritics 2`.** Porter stemming
-  means a search for "negotiate" finds "negotiating". The cost is slightly
-  fuzzier exact-phrase matching, which is the right trade when the query is a
-  topic you half remember rather than a string you know verbatim.
-
-- **Ranking is BM25 weighted 10:1** toward transcript text over speaker name,
-  so a name in the speaker field cannot outrank someone actually discussing the
-  topic.
-
-- **Timestamps are milliseconds as integers.** No float drift, sorts correctly,
-  and `format_timestamp` handles display.
-
-Migrations run off `PRAGMA user_version`. To change the schema, append a new
-`(version, statements)` pair to `MIGRATIONS` in `db.py`; never edit an existing
-one.
-
-## Chunking
-
-A WebVTT cue is about five words — too small to match against and too granular
-to be a useful timestamp. Cues are glued into chunks of roughly 700 characters
-(~45-60 seconds of speech), with these rules:
-
-- a pause longer than 4 seconds starts a new chunk (pauses are usually topic
-  boundaries)
-- chunks overlap by ~150 characters so a phrase straddling a boundary is still
-  findable, and so each chunk has context on both sides for later embedding
-- a chunk never exceeds 2 minutes or 1100 characters
-
-Tune with `python3 main.py index --rebuild --target-chars 400`. The chunker
-config is hashed into `index_state.chunker_version`, so changing it
-automatically marks every transcript stale and re-chunks it — no manual
-bookkeeping.
-
-Transcripts with no timings (plain HTML) still index; their moments come back
-with `timestamp == "--:--"` and a link to the episode rather than a position.
+SQLite is a considered choice, not a shortcut. A read-mostly directory handles
+millions of rows in one file with no operations, and FTS5 is real full-text
+search. When it stops being enough, the two seams below are where you replace it.
 
 ## Layout
 
 ```
-main.py                      entry point
-podcast_indexer/
-  config.py                  defaults and tunables
-  models.py                  the dataclasses passed between stages
-  db.py                      schema, migrations, pragmas
-  storage.py                 the writer: every INSERT/UPDATE
-  formats.py                 VTT / SRT / JSON / HTML -> cues
-  chunking.py                cues -> timestamped moments
-  indexer.py                 raw -> chunks -> FTS (never touches the network)
-  search.py                  the query function
-  sync.py                    orchestration
-  cli.py                     argparse
-  fetchers/
-    base.py                  the TranscriptFetcher seam
-    http.py                  stdlib HTTP: conditional GET, retries, gzip
-    rss.py                   feed -> episodes + transcript links
-    transcripts.py           downloads a declared transcript
-    whisper.py               v1.5 placeholder, with the four steps written down
-tests/                       58 tests, fully offline
+podhunter/
+  config.py            tunable weights: ranking, quality, signals, trending
+  models.py            the shapes passed between layers
+  db/schema.py         the canonical schema, with the reasoning inline
+  repo/                all SQL lives here — podcasts, episodes, users, events, admin
+  ingest/              http, rss, quality, dedupe, platforms, pipeline
+  search/              backend interface, sqlite_fts implementation, ranking
+  recommend/engine.py  profiles, affinity, shelves
+  web/                 routes, templates, one stylesheet
+  notifications.py     new-episode and discovery fan-out
+  cli.py               operator commands
+tests/                 180 tests, fully offline
 ```
+
+## Data model
+
+The schema splits into three concerns, and that split is the main design
+decision.
+
+**Identity is separate from metadata.** `podcasts` holds a stable internal id
+and almost nothing else. A feed URL is an *attribute* of a podcast, never its
+identity — shows change feeds, get acquired, and merge. `podcast_current` holds
+the latest known metadata; `podcast_revisions` records every meaningful change,
+which makes "renamed in 2024, left the network in 2025" a query rather than an
+archaeology project.
+
+**Feeds are inputs, not podcasts.** Several feeds can point at one show. Only a
+show's *primary* feed is authoritative about what has been removed — a mirror
+usually carries a shorter window, and letting it prune would retire the real
+back catalogue.
+
+**Episodes outlive their feed.** Most feeds expose only the last 50 items. When
+an episode disappears we mark it `unavailable`, stamp `removed_at`, and
+deactivate its listening links. The metadata stays searchable and nothing in the
+UI implies you can still play it.
+
+**Behaviour is an append-only log.** `events` is the only place behaviour is
+recorded. Popularity, trending and personalization are all computed from it, so
+a scoring change is a recompute rather than a migration. `podcast_metrics` is a
+cache that can be rebuilt from scratch at any time.
+
+A note on uniqueness that bit during development and is now documented in the
+schema: **SQLite treats NULLs as distinct in a UNIQUE constraint.** So
+`UNIQUE (user_id, podcast_id, episode_id)` does *not* stop duplicate saves when
+`episode_id` is NULL. Every "one row per target" rule here is expressed as a
+pair of partial unique indexes instead.
+
+Migrations run off `PRAGMA user_version` and are append-only.
+
+## Search
+
+Ranking blends four inputs in the order the product needs them:
+
+1. **Query relevance** — bm25, weighted so title beats author beats body
+2. **Engagement** — Pod Hunter's own popularity, from observed activity
+3. **Freshness** — decays over ~2 years but never reaches zero, because an
+   inactive podcast is still a real podcast
+4. **Personalization** — this user's interests and behaviour
+
+Each is normalized to roughly 0..1 before weighting, so tuning a weight in
+`config.RankingWeights` has a predictable effect. The weights are asserted by a
+test, so reordering them is a deliberate act.
+
+Personalization enters only as a ranking term. It reorders what matched; it
+never hides a genuine result.
+
+Every filter in the product spec is implemented: kind, category, topic, date
+range, active/inactive, language, explicit, duration, publishing frequency,
+trending, popular, platform availability, creator, network. Sorting: relevance,
+popularity, trending, newest, most reviewed, alphabetical, personalized.
+
+User input never reaches FTS5 raw. `build_match_query` quotes every term, so
+searching `C++ (2024)` returns results instead of a syntax error, while
+`"quoted phrases"` and `AND`/`OR`/`NOT` still work.
+
+## Popular vs trending
+
+Deliberately different measurements:
+
+- **Popular** — total observed activity, log-scaled so one viral week cannot
+  permanently dwarf every other show.
+- **Trending** — *acceleration*: this week's activity against the preceding
+  weeks' baseline, smoothed, with a floor of real activity so three clicks on a
+  dead feed cannot look like a rocket.
+
+That is what lets a small show with genuine momentum out-trend a large flat one.
+On a brand-new install, popularity falls back to recently-active shows so the
+home page works; trending returns nothing until something is genuinely
+accelerating. An empty trending shelf is honest.
+
+## Personalization
+
+Interests picked at onboarding provide the cold start and are **capped**;
+behaviour accumulates without a cap, so what you do eventually outweighs what
+you said. Signals decay with a 45-day half-life, so last year's obsession stops
+dominating. "Not interested" and "hide" are hard suppressions, not soft
+penalties. Turning personalization off in settings makes the profile genuinely
+empty — no stored signal is consulted at all.
+
+Anonymous visitors get session-based recommendations from a random cookie id,
+and that history is adopted onto the account if they sign up.
+
+## What Pod Hunter does not claim to know
+
+Click-outs are recorded as *"this person left for Spotify"* — never as a listen.
+Nothing in the product infers, displays, or scores what happens after someone
+leaves. Popularity is explicitly "popular on Pod Hunter", not a global audience
+estimate.
+
+Listening links come from two places: URLs discovered in the feed, and
+deterministic search URLs on the big platforms. The second kind is labelled `↗`
+and described as a search, because we have not verified that page exists.
+
+## Sponsored placement
+
+Sponsored results are fetched by a separate repository, rendered in labelled
+slots, and never touch the organic scorer — no column on `sponsored_campaigns`
+is readable from the ranking path. A test asserts that activating a campaign
+leaves organic ordering byte-identical.
 
 ## The two seams
 
-**Swapping in Whisper.** `fetchers/base.py` defines the whole contract: take an
-`EpisodeRef`, return a `TranscriptDoc` or `None`. `whisper.py` has the skeleton
-and a `cues_to_podcast_json()` helper that serializes Whisper segments into the
-JSON transcript format `formats.py` already parses. `raw_transcripts.source`
-records which fetcher produced each body, so an RSS transcript and a Whisper
-one can coexist for the same episode. Chain them:
+**Swapping the search engine.** Everything talks to
+`search.backend.SearchBackend`. Ranking is deliberately *not* part of that
+contract — backends return candidates with a relevance score, and
+`search.ranking.blend` combines it with the rest. Moving to OpenSearch means
+writing one class, not touching a route or a template.
+
+**Adding semantic search.** Chunks of the retrieval path already return ranked
+id lists, and `search.backend.rrf_fuse` is written and tested:
 
 ```python
-fetcher = FirstAvailable([
-    RssTranscriptFetcher(transport),
-    WhisperTranscriptFetcher(model_path="models/ggml-base.en.bin"),
-])
+keyword_ids = [hit.podcast_id for hit in backend.search_podcasts(q, filters, 100, 0)[0]]
+vector_ids  = vector_index.nearest(embed(q))
+ordered     = rrf_fuse(keyword_ids, vector_ids)
 ```
 
-**Adding vector search.** Chunks already have stable integer ids, overlap, and
-a size suited to embedding. Add one table:
+Reciprocal Rank Fusion reads only rank position, so the two systems need no
+score calibration and swapping the embedding model changes nothing else.
 
-```sql
-CREATE TABLE chunk_embeddings (
-    chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
-    model    TEXT NOT NULL,
-    vector   BLOB NOT NULL
-);
-```
+The recommender has the same property: `ProfileVector` is a plain dict of
+scores, so a learned model just has to produce the same structure.
 
-Then fuse the two rankings with `search.rrf_fuse`, which is already written and
-tested:
+## Admin
 
-```python
-fts_ids    = [row["chunk_id"] for row in _fts_rows(conn, match, limit=100, ...)]
-vector_ids = nearest_chunk_ids(conn, embed(query), limit=100)
-rows       = chunks_by_id(conn, rrf_fuse(fts_ids, vector_ids)[:limit])
-```
+A first-class surface, not an afterthought: podcast search/edit/merge/split/
+status/force-refresh/history, feed health with crawl history and stored
+snapshots, per-decision validation signals, user management, creator claims,
+moderation queues (reports, flagged reviews, duplicate candidates, creator
+metadata submissions), sponsored campaigns, category taxonomy, analytics, and an
+audit log. Every mutation writes an audit row.
 
-Reciprocal Rank Fusion reads only rank position, never scores, so it needs no
-calibration between the two systems and survives swapping the embedding model.
-
-## Searching
-
-```python
-search(
-    "vector databases",
-    limit=20,
-    podcast="Changelog",        # substring of podcast title or feed URL
-    since="2024-01-01",
-    per_episode_limit=2,        # stop one chatty episode dominating
-    prefix=False,               # True: "hallucin" finds "hallucination"
-)
-```
-
-Query text is never handed to FTS5 raw. `build_match_query` quotes every term,
-so `C++ (2024)` searches instead of raising a syntax error. `"Quoted phrases"`
-stay phrases and `AND` / `OR` / `NOT` work. Pass `raw_query=True` for FTS5
-syntax like `NEAR(alpha beta, 5)`.
-
-Each result carries a `deep_link` with the timestamp appended (`?t=92`), which
-most web players honour.
-
-## Running the tests
+## Testing
 
 ```bash
 python3 -m unittest discover -s tests -t .
 ```
 
-All 58 tests are offline — a fixture feed and fake transport stand in for the
-network — so they run in under a second and prove the parts that are easy to
-get wrong: GUID dedup, 304 handling, FTS delete propagation, chunk overlap
-without stalling, query sanitizing, and rebuilding the index from raw storage
-with no network access.
+180 tests, entirely offline — a fixture feed generator and a fake transport
+stand in for the network, so the whole crawler runs in about eleven seconds.
 
-## Operational notes
+They cover the QA list from the spec: malformed feeds and bare ampersands, Atom,
+feed URL changes, renames, artwork and network changes, deleted episodes,
+inactive podcasts, duplicate feeds and duplicate episodes, spam feeds, crawler
+failures and backoff, creator claims and unauthorized access, review abuse,
+recommendation feedback, user deletion, history deletion, personalization
+opt-out, search ranking and every filter, sponsored/organic separation, open
+redirects, stored XSS, session handling, and a cold-start check that a fresh
+install does not render an empty home page.
 
-- `sync` is safe to re-run. An unchanged feed transfers nothing (conditional
-  GET), inserts nothing (GUID dedup) and re-indexes nothing (transcript body
-  hash).
-- `--max-episodes N` caps transcript downloads per feed per run (default 25).
-  All feed items are still stored — only the downloads are throttled. Use
-  `--max-episodes 0` to backfill everything.
-- A failing feed or a missing transcript file is recorded in
-  `feeds.last_error` / `transcript_status` and the sync continues.
-- WAL is enabled, so you can search while a sync is running.
-- `feed_snapshots.body` is the one table that grows without bound. It is
-  deduplicated by hash, so growth tracks how often feeds actually change; delete
-  old rows if it ever matters.
+Mobile and desktop layouts, plus the absence of horizontal overflow, were
+verified in a real browser.
 
-## Not in v1
+## Operations
 
-Whisper transcription, semantic/vector search, any UI. The point of v1 is to
-prove ingest → index → search works on free transcript-bearing data first.
+```bash
+python3 -m podhunter.cli crawl --limit 200 --workers 8
+python3 -m podhunter.cli analytics     # recompute popularity and trending
+python3 -m podhunter.cli notify        # queue new-episode alerts
+python3 -m podhunter.cli reindex       # rebuild the search index
+```
+
+A cron entry running `crawl` hourly and `notify` daily is a complete production
+schedule for V1. What keeps it cheap: conditional GET means an unchanged feed
+transfers nothing, a body-hash check means an unchanged body is never reparsed,
+and failing feeds back off exponentially instead of being retried forever.
+
+Fetches run in a thread pool; every database write stays on one thread, which
+keeps SQLite happy with no locking ceremony.
+
+## Not built in V1
+
+Stated plainly rather than left to be discovered:
+
+- **Notification delivery.** Rows are queued in `notifications` and shown in the
+  app; no email or push sender is wired up.
+- **Creator verification.** The claim workflow, ownership grants and review
+  queue all work, but no automated verification *method* is implemented — the
+  spec deliberately left the mechanism open, so `method`, `evidence` and
+  `verification_token` are there for whichever comes first.
+- **Billing.** Campaigns can be created, targeted, approved and measured. There
+  is no payment integration.
+- **Display advertising.** Sponsored podcast placement is built; general display
+  and native ad slots are not.
+- **Semantic/vector search and any ML ranking.** By design — see the seam above.
+- **Verification against live feeds.** This was built in a sandbox with no
+  outbound network access, so the crawler has been exercised extensively against
+  generated fixtures but never against a real podcast host. Expect to find
+  real-world feed quirks on first contact; `feed_snapshots` stores the exact
+  bytes of anything that breaks so you can replay it.

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Claim {{ podcast['title'] }} — Pod Hunter{% endblock %}
+
+{% block content %}
+<div style="max-width:560px;margin:30px auto">
+  <div class="panel">
+    <h1 style="font-size:21px">Claim “{{ podcast['title'] }}”</h1>
+    <p class="muted small">
+      Tell us how you can prove you run this show. A moderator reviews every claim
+      before granting access — we don't hand over a podcast on the strength of a
+      form submission.
+    </p>
+
+    <form method="post" class="mt">
+      <div class="field">
+        <label for="method">How can you verify ownership?</label>
+        <select id="method" name="method">
+          <option value="rss_owner_email">I control the email in the RSS feed</option>
+          <option value="feed_tag">I can add a verification tag to the feed</option>
+          <option value="dns">I control the show's domain</option>
+          <option value="website">I can post a code on the show's website</option>
+          <option value="other">Something else</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="evidence">Anything that helps us confirm it</label>
+        <textarea id="evidence" name="evidence" rows="4"
+                  placeholder="Links, your role on the show, the email on the feed…"></textarea>
+      </div>
+      <div class="row">
+        <button class="btn primary" type="submit">Submit claim</button>
+        <a class="btn" href="/podcast/{{ podcast['slug'] }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+
+  <p class="tiny faint center mt">
+    Once verified you'll be able to manage supplemental profile information.
+    Core details stay sourced from your RSS feed.
+  </p>
+</div>
+{% endblock %}

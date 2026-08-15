@@ -1,0 +1,119 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Feed #{{ feed['id'] }}{% endblock %}
+
+{% block admin_content %}
+<div class="row-between wrap-gap mb">
+  <div>
+    <h1 style="font-size:20px">Feed #{{ feed['id'] }}</h1>
+    <a class="mono small" href="{{ feed['url'] }}" rel="nofollow noopener" target="_blank">{{ feed['url'] }}</a>
+  </div>
+  <form method="post" action="/admin/feeds">
+    <input type="hidden" name="action" value="crawl">
+    <input type="hidden" name="feed_id" value="{{ feed['id'] }}">
+    <button class="btn primary sm" type="submit">Crawl now</button>
+  </form>
+</div>
+
+<div class="split">
+  <div>
+    <section class="panel">
+      <h3>Validation history</h3>
+      <p class="tiny faint">Every automated decision is recorded with the signals behind it.</p>
+      {% for row in validations %}
+        <div style="padding:10px 0;border-bottom:1px solid var(--border)">
+          <div class="row-between">
+            <div class="row">
+              <span class="tag {{ 'ok' if row['verdict'] == 'publish' else ('warn' if row['verdict'] == 'review' else 'bad') }}">{{ row['verdict'] }}</span>
+              <strong class="small">{{ '%.3f'|format(row['score']) }}</strong>
+            </div>
+            <span class="faint tiny">{{ row['checked_at']|ago }}</span>
+          </div>
+          {% if row['reason'] %}<div class="small muted">{{ row['reason'] }}</div>{% endif %}
+          <details><summary class="tiny faint" style="cursor:pointer">signals</summary>
+            <pre>{{ row['signals'] }}</pre></details>
+        </div>
+      {% else %}<p class="faint">Not yet validated.</p>{% endfor %}
+    </section>
+
+    <section class="panel">
+      <h3>Crawl jobs</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Stage</th><th>Status</th><th>Items</th><th>Duration</th><th>Error</th><th>When</th></tr></thead>
+          <tbody>
+            {% for job in jobs %}
+              <tr>
+                <td>{{ job['stage'] }}</td>
+                <td><span class="tag {{ 'ok' if job['status'] == 'ok' else 'bad' }}">{{ job['status'] }}</span></td>
+                <td>{{ job['items'] }}</td>
+                <td class="faint">{{ job['duration_ms'] or '—' }}</td>
+                <td class="faint truncate" style="max-width:200px">{{ job['error'] or '' }}</td>
+                <td class="faint nowrap">{{ job['started_at']|ago }}</td>
+              </tr>
+            {% else %}<tr><td colspan="6" class="faint">No jobs.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Stored snapshots</h3>
+      <p class="tiny faint">
+        Byte-exact feed bodies, deduplicated by hash. A parser bug found later can be
+        replayed against exactly what the server sent.
+      </p>
+      <table>
+        <thead><tr><th>Fetched</th><th>Status</th><th>Size</th><th>Hash</th></tr></thead>
+        <tbody>
+          {% for row in snapshots %}
+            <tr>
+              <td class="nowrap">{{ row['fetched_at']|datefmt('%b %-d %H:%M') }}</td>
+              <td>{{ row['http_status'] }}</td>
+              <td>{{ row['size'] }} B</td>
+              <td class="mono faint">{{ row['body_hash'][:12] }}</td>
+            </tr>
+          {% else %}<tr><td colspan="4" class="faint">None.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h3>State</h3>
+      <table>
+        <tr><th>Status</th><td>{{ feed['status'] }}</td></tr>
+        <tr><th>Role</th><td>{{ feed['role'] }}</td></tr>
+        <tr><th>Podcast</th><td>
+          {% if feed['podcast_id'] %}<a href="/admin/podcast/{{ feed['podcast_id'] }}">#{{ feed['podcast_id'] }}</a>
+          {% else %}—{% endif %}</td></tr>
+        <tr><th>Discovered via</th><td>{{ feed['discovered_via'] or '—' }}</td></tr>
+        <tr><th>Last success</th><td>{{ feed['last_success_at']|ago or 'never' }}</td></tr>
+        <tr><th>Consecutive fails</th><td>{{ feed['consecutive_fails'] }}</td></tr>
+        <tr><th>Interval</th><td>{{ (feed['crawl_interval_s'] // 3600) }}h</td></tr>
+        <tr><th>Next crawl</th><td>{{ feed['next_crawl_at']|datefmt('%b %-d %H:%M') or '—' }}</td></tr>
+        <tr><th>ETag</th><td class="mono tiny truncate">{{ feed['etag'] or '—' }}</td></tr>
+      </table>
+      {% if feed['last_error'] %}
+        <div class="notice error mt small">{{ feed['last_error'] }}</div>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h3>Set status</h3>
+      <form method="post" action="/admin/feeds">
+        <input type="hidden" name="feed_id" value="{{ feed['id'] }}">
+        <input type="hidden" name="action" value="status">
+        <div class="field">
+          <select name="status">
+            {% for value in ['pending','active','review','invalid','rejected','unavailable','quarantined'] %}
+              <option value="{{ value }}" {% if feed['status'] == value %}selected{% endif %}>{{ value }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button class="btn" type="submit">Update</button>
+      </form>
+    </section>
+  </aside>
+</div>
+{% endblock %}

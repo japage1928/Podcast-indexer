@@ -1,0 +1,104 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Analytics{% endblock %}
+
+{% block admin_content %}
+<h1 class="mb">Analytics</h1>
+<p class="muted small mb">
+  Everything here is measured inside Pod Hunter. We record that someone left for a
+  platform; we never claim to know whether they listened.
+</p>
+
+<div class="stat-grid mb">
+  {% for kind, count in activity.items() %}
+    <div class="stat">
+      <div class="n">{{ count|compact_number }}</div>
+      <div class="k">{{ kind|replace('_', ' ') }}</div>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="split">
+  <div>
+    <section class="panel">
+      <h3>Top searches (30 days)</h3>
+      {% for row in top_queries %}
+        <div class="bar-row">
+          <span class="lbl truncate">{{ row['query'] }}</span>
+          <span class="bar" style="width:{{ (row['searches'] / (top_queries[0]['searches'] or 1) * 100)|round }}%"></span>
+          <span class="val">{{ row['searches'] }}
+            {%- if row['searches'] %} · {{ '%.0f'|format(row['clicks'] / row['searches'] * 100) }}% CTR{% endif %}</span>
+        </div>
+      {% else %}<p class="faint">No searches yet.</p>{% endfor %}
+    </section>
+
+    <section class="panel">
+      <h3>Daily activity</h3>
+      <div class="row" style="align-items:flex-end;gap:3px;height:110px">
+        {% set peak = (daily|map(attribute='n')|max) if daily else 1 %}
+        {% for row in daily %}
+          <div title="{{ row['day'] }}: {{ row['n'] }}"
+               style="flex:1;background:var(--accent);border-radius:2px 2px 0 0;
+                      height:{{ (row['n'] / (peak or 1) * 100)|round }}%;min-height:2px"></div>
+        {% else %}<p class="faint">No events recorded.</p>{% endfor %}
+      </div>
+      {% if daily %}
+        <div class="row-between tiny faint mt">
+          <span>{{ daily[0]['day'] }}</span><span>{{ daily[-1]['day'] }}</span>
+        </div>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h3>Sponsored performance</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Campaign</th><th>Status</th><th>Impressions</th><th>Clicks</th><th>CTR</th></tr></thead>
+          <tbody>
+            {% for row in campaigns %}
+              <tr>
+                <td>{{ row['name'] }}</td>
+                <td><span class="tag">{{ row['status'] }}</span></td>
+                <td>{{ row['impressions'] }}</td>
+                <td>{{ row['clicks'] }}</td>
+                <td>{% if row['impressions'] %}{{ '%.1f'|format(row['clicks'] / row['impressions'] * 100) }}%{% else %}—{% endif %}</td>
+              </tr>
+            {% else %}<tr><td colspan="5" class="faint">No campaigns.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h3>Click-outs by platform</h3>
+      {% for row in platforms %}
+        <div class="row-between small" style="padding:3px 0">
+          <span>{{ row['platform']|platform_label }}</span>
+          <span class="faint">{{ row['clicks'] }}</span>
+        </div>
+      {% else %}<p class="faint small">None recorded.</p>{% endfor %}
+    </section>
+
+    <section class="panel">
+      <h3>Most popular</h3>
+      {% for row in top_popular %}
+        <div class="row-between small" style="padding:3px 0">
+          <a class="truncate" href="/podcast/{{ row['slug'] }}">{{ row['title'] }}</a>
+          <span class="faint nowrap">{{ '%.0f'|format(row['popularity']) }}</span>
+        </div>
+      {% else %}<p class="faint small">No data.</p>{% endfor %}
+    </section>
+
+    <section class="panel">
+      <h3>Fastest rising</h3>
+      {% for row in top_trending %}
+        <div class="row-between small" style="padding:3px 0">
+          <a class="truncate" href="/podcast/{{ row['slug'] }}">{{ row['title'] }}</a>
+          <span class="faint nowrap">{{ '%.1f'|format(row['trending']) }}</span>
+        </div>
+      {% else %}<p class="faint small">No data.</p>{% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

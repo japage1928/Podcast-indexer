@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_macros.html" import podcast_card, episode_card, artwork, platform_buttons %}
+
+{% block header_search %}<div class="grow"></div>{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Find the podcast you're looking for</h1>
+  <p>Search {{ '' }}shows, episodes and topics — then listen wherever you already listen.</p>
+  <form class="searchbox" role="search" action="/search" method="get">
+    <input type="search" name="q" autofocus
+           placeholder="Search podcasts, episodes, topics…" aria-label="Search podcasts and episodes">
+  </form>
+
+  {% if recent_searches %}
+    <div class="chips">
+      <span class="faint" style="align-self:center">Recent:</span>
+      {% for term in recent_searches %}
+        <a class="chip" href="/search?q={{ term|urlencode }}">{{ term }}</a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="chips">
+      {% for category in nav_categories %}
+        <a class="chip" href="/search?category={{ category['slug'] }}&sort=popular">{{ category['name'] }}</a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+
+{% if sponsored %}
+  <div class="sponsored-slot">
+    <div class="row-between mb">
+      <span class="tag sponsor">Sponsored</span>
+    </div>
+    <div class="row">
+      <a href="/podcast/{{ sponsored['slug'] }}" style="width:74px;flex:none">
+        <div class="art" style="aspect-ratio:1;border-radius:8px;overflow:hidden">
+          {{ artwork(sponsored['artwork_url'], sponsored['title']) }}
+        </div>
+      </a>
+      <div class="grow">
+        <h3><a href="/podcast/{{ sponsored['slug'] }}">{{ sponsored['title'] }}</a></h3>
+        <div class="small muted">{{ sponsored['author'] or '' }}</div>
+        <div class="small muted clamp-2">{{ sponsored['description']|truncate_words(26) }}</div>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% for shelf in shelves %}
+  <section class="shelf">
+    <div class="shelf-head">
+      <h2>
+        {{ shelf.title }}
+        {% if shelf.subtitle %}<span class="faint" style="font-weight:400">{{ shelf.subtitle }}</span>{% endif %}
+      </h2>
+      {% if shelf.more_url %}<a class="more" href="{{ shelf.more_url }}">See all →</a>{% endif %}
+    </div>
+    <div class="grid">
+      {% if shelf.kind == 'podcasts' %}
+        {% for row in shelf.items %}
+          {{ podcast_card(row, dismissible=(shelf.key in ('for_you', 'trending', 'popular'))) }}
+        {% endfor %}
+      {% else %}
+        {% for row in shelf.items %}{{ episode_card(row) }}{% endfor %}
+      {% endif %}
+    </div>
+  </section>
+{% else %}
+  <div class="empty">
+    <div class="big">🎙️</div>
+    <h2>Nothing indexed yet</h2>
+    <p class="muted">Add some feeds and run the crawler:</p>
+    <pre style="text-align:left;max-width:520px;margin:14px auto">python3 -m podhunter.cli seed feeds.txt
+python3 -m podhunter.cli crawl</pre>
+  </div>
+{% endfor %}
+
+{% if not current_user and shelves %}
+  <section class="panel center">
+    <h3>Get recommendations that remember you</h3>
+    <p class="muted small">Follow shows, save episodes, and Pod Hunter learns what you actually listen to.</p>
+    <a class="btn primary" href="/register">Create a free account</a>
+  </section>
+{% endif %}
+{% endblock %}

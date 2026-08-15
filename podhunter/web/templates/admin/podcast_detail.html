@@ -1,0 +1,172 @@
+{% extends "admin/base.html" %}
+{% from "_macros.html" import artwork %}
+{% block admin_title %}{{ podcast['title'] }}{% endblock %}
+
+{% block admin_content %}
+<div class="row-between wrap-gap mb">
+  <div class="row">
+    <div style="width:64px;flex:none;border-radius:8px;overflow:hidden;aspect-ratio:1">
+      {{ artwork(podcast['artwork_url'], podcast['title']) }}
+    </div>
+    <div>
+      <h1 style="font-size:22px">{{ podcast['title'] }}</h1>
+      <div class="faint small mono">
+        #{{ podcast['id'] }} · {{ podcast['public_id'] }} · /{{ podcast['slug'] }}
+      </div>
+    </div>
+  </div>
+  <div class="row wrap-gap">
+    <a class="btn sm" href="/podcast/{{ podcast['slug'] }}">Public page</a>
+    <form method="post"><input type="hidden" name="action" value="refresh">
+      <button class="btn sm" type="submit">Force refresh</button></form>
+    <form method="post"><input type="hidden" name="action" value="reindex">
+      <button class="btn sm" type="submit">Reindex</button></form>
+  </div>
+</div>
+
+<div class="split">
+  <div>
+    <section class="panel">
+      <h3>Edit metadata</h3>
+      <p class="tiny faint">
+        Admin edits are recorded as revisions with source “admin”. The next crawl
+        will overwrite these if the feed still disagrees.
+      </p>
+      <form method="post">
+        <input type="hidden" name="action" value="edit">
+        <div class="field"><label>Title</label>
+          <input type="text" name="title" value="{{ podcast['title'] or '' }}"></div>
+        <div class="field"><label>Description</label>
+          <textarea name="description" rows="3">{{ podcast['description'] or '' }}</textarea></div>
+        <div class="field-row">
+          <div class="field"><label>Author</label>
+            <input type="text" name="author" value="{{ podcast['author'] or '' }}"></div>
+          <div class="field"><label>Network</label>
+            <input type="text" name="network" value="{{ podcast['network'] or '' }}"></div>
+        </div>
+        <div class="field"><label>Website</label>
+          <input type="text" name="website_url" value="{{ podcast['website_url'] or '' }}"></div>
+        <button class="btn primary" type="submit">Save changes</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h3>Change history <span class="faint" style="font-weight:400">{{ history|length }}</span></h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Field</th><th>From</th><th>To</th><th>Source</th><th>When</th></tr></thead>
+          <tbody>
+            {% for row in history %}
+              <tr>
+                <td>{{ row['field'] }}</td>
+                <td class="faint truncate" style="max-width:200px">{{ row['old_value'] or '—' }}</td>
+                <td class="truncate" style="max-width:200px">{{ row['new_value'] or '—' }}</td>
+                <td class="faint">{{ row['source'] }}</td>
+                <td class="faint nowrap">{{ row['observed_at']|ago }}</td>
+              </tr>
+            {% else %}<tr><td colspan="5" class="faint">No recorded changes.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Episodes <span class="faint" style="font-weight:400">{{ episode_total }}</span></h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Title</th><th>Published</th><th>Duration</th><th>State</th></tr></thead>
+          <tbody>
+            {% for row in episodes %}
+              <tr>
+                <td class="truncate" style="max-width:340px">
+                  <a href="/episode/{{ row['public_id'] }}">{{ row['title'] or '(untitled)' }}</a></td>
+                <td class="faint nowrap">{{ row['published_at']|datefmt }}</td>
+                <td class="faint">{{ row['duration_s']|duration }}</td>
+                <td><span class="tag {{ 'ok' if row['availability'] == 'available' else 'warn' }}">{{ row['availability'] }}</span></td>
+              </tr>
+            {% else %}<tr><td colspan="4" class="faint">No episodes.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h3>Status</h3>
+      <form method="post">
+        <input type="hidden" name="action" value="status">
+        <div class="field">
+          <select name="status">
+            {% for value in ['active','inactive','review','pending','rejected','feed_unavailable'] %}
+              <option value="{{ value }}" {% if podcast['status'] == value %}selected{% endif %}>{{ value }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button class="btn" type="submit">Set status</button>
+      </form>
+      <p class="tiny faint mt">
+        Podcasts are never deleted. A show that stops publishing becomes inactive
+        and stays searchable.
+      </p>
+    </section>
+
+    <section class="panel">
+      <h3>Merge / split</h3>
+      {% if podcast['merged_into'] %}
+        <p class="small">Merged into <a href="/admin/podcast/{{ podcast['merged_into'] }}">#{{ podcast['merged_into'] }}</a>.</p>
+        <form method="post"><input type="hidden" name="action" value="split">
+          <button class="btn" type="submit">Un-merge</button></form>
+      {% else %}
+        <form method="post">
+          <input type="hidden" name="action" value="merge">
+          <div class="field">
+            <label>Merge this into podcast id</label>
+            <input type="number" name="target_id" required placeholder="e.g. 42">
+          </div>
+          <button class="btn danger" type="submit"
+                  onclick="return confirm('Merge #{{ podcast['id'] }} into that podcast?')">
+            Merge
+          </button>
+        </form>
+        <p class="tiny faint mt">
+          Episodes, follows, saves and events move to the target. This record survives
+          with a pointer, so old links keep working, and it can be reversed.
+        </p>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h3>Feeds</h3>
+      {% for feed in feeds %}
+        <div style="padding:7px 0;border-bottom:1px solid var(--border)">
+          <a class="mono tiny truncate" href="/admin/feed/{{ feed['id'] }}"
+             style="display:block">{{ feed['url'] }}</a>
+          <div class="tiny faint">
+            {{ feed['role'] }} · {{ feed['status'] }}
+            {% if feed['last_error'] %}<span class="tag bad">error</span>{% endif %}
+          </div>
+        </div>
+      {% else %}<p class="faint small">No feeds attached.</p>{% endfor %}
+    </section>
+
+    <section class="panel">
+      <h3>Categories</h3>
+      {% for row in categories %}<span class="tag">{{ row['name'] }}</span> {% endfor %}
+      {% if not categories %}<p class="faint small">Uncategorised.</p>{% endif %}
+    </section>
+
+    <section class="panel">
+      <h3>Platform links</h3>
+      {% for link in platform_links %}
+        <div class="row-between tiny" style="padding:4px 0">
+          <span>{{ link['platform']|platform_label }}
+            {% if link['source'] == 'search' %}<span class="faint">(search)</span>{% endif %}</span>
+          <span class="tag {{ 'ok' if link['available'] else 'bad' }}">
+            {{ 'live' if link['available'] else 'dead' }}</span>
+        </div>
+      {% else %}<p class="faint small">None.</p>{% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

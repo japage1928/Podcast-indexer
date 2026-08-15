@@ -1,0 +1,103 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Overview{% endblock %}
+
+{% block admin_content %}
+<div class="row-between wrap-gap mb">
+  <h1>Operations</h1>
+  <div class="row wrap-gap">
+    <form method="post" action="/admin/crawler"><input type="hidden" name="mode" value="discover">
+      <button class="btn sm" type="submit">Run discovery</button></form>
+    <form method="post" action="/admin/crawler"><input type="hidden" name="mode" value="due">
+      <button class="btn sm primary" type="submit">Crawl due feeds</button></form>
+    <form method="post" action="/admin/crawler"><input type="hidden" name="mode" value="analytics">
+      <button class="btn sm" type="submit">Recompute metrics</button></form>
+    <form method="post" action="/admin/crawler"><input type="hidden" name="mode" value="reindex">
+      <button class="btn sm" type="submit">Rebuild index</button></form>
+  </div>
+</div>
+
+<div class="stat-grid mb">
+  {% for key, label in [('podcasts','Podcasts'),('active','Active'),('inactive','Inactive'),
+                        ('episodes','Episodes'),('unavailable','Removed episodes'),
+                        ('users','Users'),('reviews','Reviews')] %}
+    <div class="stat"><div class="n">{{ counts[key]|compact_number }}</div><div class="k">{{ label }}</div></div>
+  {% endfor %}
+</div>
+
+<div class="split">
+  <div>
+    <section class="panel">
+      <h3>Recent crawler jobs</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Stage</th><th>Feed</th><th>Status</th><th>Items</th><th>Duration</th><th>Started</th></tr></thead>
+          <tbody>
+            {% for job in recent_jobs %}
+              <tr>
+                <td>{{ job['stage'] }}</td>
+                <td class="truncate" style="max-width:280px">
+                  {% if job['feed_id'] %}<a href="/admin/feed/{{ job['feed_id'] }}">{{ job['feed_url'] }}</a>{% else %}—{% endif %}
+                </td>
+                <td><span class="tag {{ 'ok' if job['status'] == 'ok' else 'bad' }}">{{ job['status'] }}</span></td>
+                <td>{{ job['items'] }}</td>
+                <td>{{ job['duration_ms'] or '—' }}{% if job['duration_ms'] %}ms{% endif %}</td>
+                <td class="faint">{{ job['started_at']|ago }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="6" class="faint">No jobs yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Top searches (7 days)</h3>
+      {% for row in top_queries %}
+        <div class="bar-row">
+          <span class="lbl truncate">{{ row['query'] }}</span>
+          <span class="bar" style="width:{{ (row['searches'] / (top_queries[0]['searches'] or 1) * 100)|round }}%"></span>
+          <span class="val">{{ row['searches'] }} searches, {{ row['clicks'] }} clicks</span>
+        </div>
+      {% else %}
+        <p class="faint">No searches recorded yet.</p>
+      {% endfor %}
+    </section>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h3>Feed health</h3>
+      <table>
+        {% for key, value in feed_health.items() %}
+          <tr><th>{{ key|replace('_', ' ')|capitalize }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+      </table>
+    </section>
+
+    <section class="panel">
+      <h3>Discovery queue</h3>
+      {% if discovery %}
+        <table>{% for key, value in discovery.items() %}
+          <tr><th>{{ key|capitalize }}</th><td>{{ value }}</td></tr>{% endfor %}</table>
+      {% else %}<p class="faint">Queue empty.</p>{% endif %}
+    </section>
+
+    <section class="panel">
+      <h3>Activity (7 days)</h3>
+      {% if activity %}
+        <table>{% for kind, count in activity.items() %}
+          <tr><th>{{ kind|replace('_', ' ') }}</th><td>{{ count|compact_number }}</td></tr>{% endfor %}</table>
+      {% else %}<p class="faint">No activity yet.</p>{% endif %}
+    </section>
+
+    <section class="panel">
+      <h3>Click-outs by platform (30d)</h3>
+      {% for row in platforms %}
+        <div class="row-between small"><span>{{ row['platform']|platform_label }}</span>
+          <span class="faint">{{ row['clicks'] }}</span></div>
+      {% else %}<p class="faint">None recorded.</p>{% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

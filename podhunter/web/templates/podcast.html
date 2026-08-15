@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% from "_macros.html" import artwork, podcast_card, save_button, follow_button,
+                              platform_buttons, review_list, review_form, report_form, pager %}
+
+{% block title %}{{ podcast['title'] }} — Pod Hunter{% endblock %}
+{% block description %}{{ (podcast['description'] or '')|truncate_words(28) }}{% endblock %}
+
+{% block content %}
+<article>
+  {# ------------------------------------------------------------- header #}
+  <header class="row wrap-gap" style="align-items:flex-start;gap:20px;margin-bottom:24px">
+    <div style="width:180px;flex:none">
+      <div class="art" style="aspect-ratio:1;border-radius:var(--radius);overflow:hidden;border:1px solid var(--border)">
+        {{ artwork(podcast['artwork_url'], podcast['title']) }}
+      </div>
+    </div>
+
+    <div class="grow">
+      <div class="row wrap-gap" style="margin-bottom:6px">
+        {% if podcast['status'] == 'inactive' %}
+          <span class="tag warn">No longer publishing</span>
+        {% elif podcast['status'] == 'feed_unavailable' %}
+          <span class="tag bad">Feed unavailable</span>
+        {% elif podcast['status'] == 'active' %}
+          <span class="tag ok">Active</span>
+        {% endif %}
+        {% if podcast['trending'] and podcast['trending'] > 0 %}<span class="tag accent">Rising</span>{% endif %}
+        {% if podcast['explicit'] %}<span class="tag">Explicit</span>{% endif %}
+      </div>
+
+      <h1>{{ podcast['title'] }}</h1>
+      {% if podcast['author'] %}<div class="muted">{{ podcast['author'] }}</div>{% endif %}
+      {% if podcast['network'] %}<div class="small faint">{{ podcast['network'] }}</div>{% endif %}
+
+      <div class="meta row wrap-gap mt" style="font-size:13px;color:var(--text-faint)">
+        {% if podcast['episode_count'] %}<span>{{ podcast['episode_count'] }} episodes</span>{% endif %}
+        {% if podcast['cadence_days'] %}<span>{{ podcast['cadence_days']|cadence }}</span>{% endif %}
+        {% if podcast['last_published'] %}<span>Latest {{ podcast['last_published']|ago }}</span>{% endif %}
+        {% if podcast['review_count'] %}
+          <span class="rating-stars">{{ podcast['rating_avg']|stars }}</span>
+          <span>{{ '%.1f'|format(podcast['rating_avg']) }} ({{ podcast['review_count'] }})</span>
+        {% endif %}
+        {% if podcast['follows_total'] %}<span>{{ podcast['follows_total']|compact_number }} followers</span>{% endif %}
+      </div>
+
+      <div class="row wrap-gap mt">
+        {% if current_user %}
+          {{ follow_button(podcast['id'], is_following) }}
+          {{ save_button(podcast_id=podcast['id'], saved=is_saved) }}
+        {% else %}
+          <a class="btn primary" href="/login?next=/podcast/{{ podcast['slug'] }}">Follow</a>
+          <a class="btn" href="/login?next=/podcast/{{ podcast['slug'] }}">Save</a>
+        {% endif %}
+      </div>
+
+      {% if categories %}
+        <div class="chips mt" style="justify-content:flex-start">
+          {% for category in categories %}
+            <a class="chip" href="/search?category={{ category['slug'] }}&sort=popular">{{ category['name'] }}</a>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="split">
+    <div>
+      {% if podcast['description'] %}
+        <section class="panel">
+          <h3>About</h3>
+          <p class="muted small">{{ podcast['description'] }}</p>
+        </section>
+      {% endif %}
+
+      {# --------------------------------------------------------- episodes #}
+      <section class="panel">
+        <div class="row-between mb">
+          <h3>Episodes <span class="faint" style="font-weight:400">{{ episode_total }}</span></h3>
+        </div>
+        {% for episode in episodes %}
+          <div class="rowcard" style="border:0;border-bottom:1px solid var(--border);border-radius:0;margin:0;padding:11px 0">
+            <div class="grow">
+              <h3 style="font-size:14.5px" class="clamp-2">
+                <a href="/episode/{{ episode['public_id'] }}">{{ episode['title'] or 'Untitled' }}</a>
+              </h3>
+              <div class="meta">
+                {% if episode['published_at'] %}<span>{{ episode['published_at']|datefmt }}</span>{% endif %}
+                {% if episode['duration_s'] %}<span>{{ episode['duration_s']|duration }}</span>{% endif %}
+                {% if episode['season'] %}<span>S{{ episode['season'] }}{% if episode['episode_number'] %}E{{ episode['episode_number'] }}{% endif %}</span>{% endif %}
+                {% if episode['availability'] != 'available' %}
+                  <span class="tag warn">Removed from feed</span>
+                {% endif %}
+              </div>
+              {% if episode['description'] %}
+                <div class="small muted clamp-2 mt">{{ episode['description']|truncate_words(26) }}</div>
+              {% endif %}
+            </div>
+          </div>
+        {% else %}
+          <p class="faint">No episodes indexed yet.</p>
+        {% endfor %}
+        {{ pager(page, episode_total > page * per_page, '/podcast/' + podcast['slug'] + '?x=1') }}
+      </section>
+
+      {# ---------------------------------------------------------- reviews #}
+      <section class="panel">
+        <h3>Ratings & reviews</h3>
+        {% if current_user %}
+          {{ review_form(podcast_id=podcast['id'], existing=my_review,
+                         next_url='/podcast/' + podcast['slug']) }}
+          <hr style="border:0;border-top:1px solid var(--border);margin:16px 0">
+        {% else %}
+          <p class="small muted"><a href="/login">Sign in</a> to rate or review this podcast.</p>
+        {% endif %}
+        {{ review_list(reviews) }}
+      </section>
+    </div>
+
+    {# ------------------------------------------------------------ sidebar #}
+    <aside>
+      <section class="panel">
+        <h3>Listen</h3>
+        {% if platform_links %}
+          {{ platform_buttons(platform_links, podcast_id=podcast['id']) }}
+        {% else %}
+          <p class="faint small">No listening links found for this show yet.</p>
+        {% endif %}
+        <p class="tiny muted mt">Pod Hunter doesn't host audio — these open the show elsewhere.</p>
+      </section>
+
+      {% if social_links %}
+        <section class="panel">
+          <h3>Links</h3>
+          <div class="row wrap-gap">
+            {% for link in social_links %}
+              <a class="btn sm" href="{{ link['url'] }}" rel="nofollow noopener" target="_blank">
+                {{ link['network']|capitalize }}
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+      <section class="panel">
+        <h3>Details</h3>
+        <table>
+          <tr><th>First published</th><td>{{ podcast['first_published']|datefmt or '—' }}</td></tr>
+          <tr><th>Last published</th><td>{{ podcast['last_published']|datefmt or '—' }}</td></tr>
+          <tr><th>Frequency</th><td>{{ podcast['cadence_days']|cadence }}</td></tr>
+          <tr><th>Language</th><td>{{ podcast['language'] or '—' }}</td></tr>
+          {% if podcast['website_url'] %}
+            <tr><th>Website</th>
+                <td class="truncate"><a href="{{ podcast['website_url'] }}" rel="nofollow noopener"
+                       target="_blank">{{ podcast['website_url'] }}</a></td></tr>
+          {% endif %}
+        </table>
+      </section>
+
+      {% if history or gaps %}
+        <section class="panel">
+          <h3>History</h3>
+          <div class="timeline">
+            {% for event in history %}
+              <div class="ev">
+                <strong>{{ event['field']|replace('_', ' ')|capitalize }} changed</strong>
+                <span class="faint">· {{ event['observed_at']|ago }}</span>
+                <div class="val tiny">
+                  {{ event['old_value']|truncate_words(9) }} → {{ event['new_value']|truncate_words(9) }}
+                </div>
+              </div>
+            {% endfor %}
+            {% for gap in gaps[:3] %}
+              <div class="ev">
+                <strong>Publishing gap</strong>
+                <div class="val tiny">{{ gap['days'] }} days without an episode</div>
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+      {% if similar %}
+        <section class="panel">
+          <h3>Similar podcasts</h3>
+          <div class="grid" style="grid-template-columns:repeat(2, 1fr);gap:12px">
+            {% for row in similar %}{{ podcast_card(row) }}{% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+      <section class="panel">
+        <h3>This show</h3>
+        {% if feeds %}
+          <div class="tiny muted">Source feed{{ '' if feeds|length == 1 else 's' }}:</div>
+          {% for feed in feeds %}
+            <div class="mono truncate tiny" title="{{ feed['url'] }}">{{ feed['url'] }}</div>
+          {% endfor %}
+        {% endif %}
+        {% if current_user %}
+          <a class="btn sm mt" href="/claim/{{ podcast['slug'] }}">I'm the creator</a>
+        {% endif %}
+        {{ report_form(podcast_id=podcast['id'], next_url='/podcast/' + podcast['slug']) }}
+      </section>
+    </aside>
+  </div>
+</article>
+{% endblock %}

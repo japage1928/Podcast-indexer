@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% from "_macros.html" import podcast_row, episode_row, artwork, pager %}
+
+{% block title %}{{ query or 'Browse' }} — Pod Hunter{% endblock %}
+
+{% block content %}
+<div class="split left">
+
+  {# ------------------------------------------------------------ filters #}
+  <aside>
+    <form method="get" action="/search" data-autosubmit>
+      <input type="hidden" name="q" value="{{ query }}">
+      <div class="panel">
+        <h3>Filters</h3>
+
+        <div class="field">
+          <label for="f-kind">Show</label>
+          <select id="f-kind" name="kind">
+            <option value="all" {% if filters.kind == 'all' %}selected{% endif %}>Podcasts & episodes</option>
+            <option value="podcast" {% if filters.kind == 'podcast' %}selected{% endif %}>Podcasts only</option>
+            <option value="episode" {% if filters.kind == 'episode' %}selected{% endif %}>Episodes only</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="f-sort">Sort by</label>
+          <select id="f-sort" name="sort">
+            {% for value, label in sort_modes %}
+              {% if value != 'personalized' or current_user %}
+                <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
+              {% endif %}
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="f-category">Category</label>
+          <select id="f-category" name="category">
+            <option value="">Any category</option>
+            {% for category in categories %}
+              <option value="{{ category['slug'] }}"
+                      {% if filters.category == category['slug'] %}selected{% endif %}>{{ category['name'] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="f-status">Status</label>
+          <select id="f-status" name="status">
+            <option value="">Active & inactive</option>
+            <option value="active" {% if filters.status == 'active' %}selected{% endif %}>Still publishing</option>
+            <option value="inactive" {% if filters.status == 'inactive' %}selected{% endif %}>Ended / inactive</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="f-cadence">Publishing frequency</label>
+          <select id="f-cadence" name="cadence">
+            <option value="">Any</option>
+            {% for value, label in [('daily','Daily'),('weekly','Weekly'),('biweekly','Every 2 weeks'),('monthly','Monthly'),('rare','Occasionally')] %}
+              <option value="{{ value }}" {% if filters.cadence == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Episode length (minutes)</label>
+          <div class="field-row">
+            <input type="number" name="min_minutes" min="0" placeholder="Min"
+                   value="{{ (filters.min_duration_s // 60) if filters.min_duration_s else '' }}">
+            <input type="number" name="max_minutes" min="0" placeholder="Max"
+                   value="{{ (filters.max_duration_s // 60) if filters.max_duration_s else '' }}">
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Published between</label>
+          <div class="field-row">
+            <input type="date" name="after" value="{{ filters.published_after or '' }}">
+            <input type="date" name="before" value="{{ filters.published_before or '' }}">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="f-platform">Available on</label>
+          <select id="f-platform" name="platform">
+            <option value="">Any platform</option>
+            {% for platform in platform_order[:8] %}
+              <option value="{{ platform }}"
+                      {% if filters.platform == platform %}selected{% endif %}>{{ platform|platform_label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="f-creator">Creator</label>
+          <input type="text" id="f-creator" name="creator" value="{{ filters.creator or '' }}"
+                 placeholder="Host or author">
+        </div>
+
+        <div class="field">
+          <label for="f-network">Network</label>
+          <input type="text" id="f-network" name="network" value="{{ filters.network or '' }}">
+        </div>
+
+        <div class="field">
+          <label for="f-language">Language</label>
+          <select id="f-language" name="language">
+            <option value="">Any</option>
+            <option value="en" {% if filters.language == 'en' %}selected{% endif %}>English</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="f-explicit">Content</label>
+          <select id="f-explicit" name="explicit">
+            <option value="">Any</option>
+            <option value="0" {% if filters.explicit is false %}selected{% endif %}>Clean only</option>
+            <option value="1" {% if filters.explicit is true %}selected{% endif %}>Explicit only</option>
+          </select>
+        </div>
+
+        <label class="check">
+          <input type="checkbox" name="trending" value="1" {% if filters.trending_only %}checked{% endif %}>
+          Trending now
+        </label>
+        <label class="check">
+          <input type="checkbox" name="popular" value="1" {% if filters.popular_only %}checked{% endif %}>
+          Popular on Pod Hunter
+        </label>
+
+        <noscript><button class="btn primary sm mt" type="submit">Apply filters</button></noscript>
+        {% if active_filters %}
+          <a class="btn sm mt" href="/search?q={{ query|urlencode }}">Clear all filters</a>
+        {% endif %}
+      </div>
+    </form>
+  </aside>
+
+  {# ------------------------------------------------------------ results #}
+  <div>
+    <div class="row-between wrap-gap mb">
+      <div>
+        <h1>{% if query %}“{{ query }}”{% else %}Browse podcasts{% endif %}</h1>
+        <div class="faint">
+          {{ podcast_total }} podcast{{ '' if podcast_total == 1 else 's' }},
+          {{ episode_total }} episode{{ '' if episode_total == 1 else 's' }}
+          · {{ took_ms }}ms
+        </div>
+      </div>
+    </div>
+
+    {% if active_filters %}
+      <div class="chips" style="justify-content:flex-start">
+        {% for name, value in active_filters.items() %}
+          <span class="chip on">{{ name|replace('_', ' ') }}: {{ value }}</span>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if sponsored %}
+      <div class="sponsored-slot mt">
+        <span class="tag sponsor mb">Sponsored</span>
+        <div class="row">
+          <a href="/podcast/{{ sponsored['slug'] }}" style="width:64px;flex:none">
+            <div style="aspect-ratio:1;border-radius:8px;overflow:hidden">
+              {{ artwork(sponsored['artwork_url'], sponsored['title']) }}
+            </div>
+          </a>
+          <div class="grow">
+            <h3><a href="/podcast/{{ sponsored['slug'] }}">{{ sponsored['title'] }}</a></h3>
+            <div class="small muted clamp-2">{{ sponsored['description']|truncate_words(24) }}</div>
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+    {% if not podcasts and not episodes %}
+      <div class="empty">
+        <div class="big">🔍</div>
+        <h2>No matches</h2>
+        <p class="muted">Try fewer filters, or a broader search term.</p>
+      </div>
+    {% endif %}
+
+    {% if podcasts %}
+      <section class="mt">
+        <div class="shelf-head">
+          <h2>Podcasts <span class="faint" style="font-weight:400">{{ podcast_total }}</span></h2>
+          {% if filters.kind == 'all' and has_more_podcasts %}
+            <a class="more" href="/search?q={{ query|urlencode }}&kind=podcast&sort={{ sort }}">See all podcasts →</a>
+          {% endif %}
+        </div>
+        {% for hit in podcasts %}{{ podcast_row(hit, query, loop.index0) }}{% endfor %}
+      </section>
+    {% endif %}
+
+    {% if episodes %}
+      <section class="mt">
+        <div class="shelf-head">
+          <h2>Episodes <span class="faint" style="font-weight:400">{{ episode_total }}</span></h2>
+          {% if filters.kind == 'all' and has_more_episodes %}
+            <a class="more" href="/search?q={{ query|urlencode }}&kind=episode&sort={{ sort }}">See all episodes →</a>
+          {% endif %}
+        </div>
+        {% for hit in episodes %}{{ episode_row(hit, query, loop.index0) }}{% endfor %}
+      </section>
+    {% endif %}
+
+    {% if filters.kind != 'all' %}
+      {{ pager(page, has_more_podcasts if filters.kind == 'podcast' else has_more_episodes,
+               '/search?q=' + query|urlencode + '&kind=' + filters.kind + '&sort=' + sort) }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Pick your interests — Pod Hunter{% endblock %}
+{% block header_search %}<div class="grow"></div>{% endblock %}
+
+{% block content %}
+<div style="max-width:640px;margin:40px auto">
+  <div class="center mb">
+    <h1>What are you into?</h1>
+    <p class="muted">
+      Pick a few to get started. This is only a starting point — Pod Hunter learns
+      more from what you actually listen to than from what you tell it here.
+    </p>
+  </div>
+
+  <form method="post">
+    <div class="panel">
+      <div class="chips" style="justify-content:flex-start">
+        {% for category in categories %}
+          <button type="button" class="chip {% if category['id'] in selected %}on{% endif %}"
+                  data-chip-toggle="cat{{ category['id'] }}"
+                  aria-pressed="{{ 'true' if category['id'] in selected else 'false' }}">
+            {{ category['name'] }}
+          </button>
+          <input type="checkbox" id="cat{{ category['id'] }}" name="category"
+                 value="{{ category['id'] }}" class="hidden"
+                 {% if category['id'] in selected %}checked{% endif %}>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="row mt" style="justify-content:center">
+      <button class="btn primary" type="submit">Continue</button>
+      <a class="btn" href="/">Skip for now</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

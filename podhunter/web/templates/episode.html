@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "_macros.html" import artwork, save_button, platform_buttons, review_list,
+                              review_form, report_form %}
+
+{% block title %}{{ episode['title'] }} — {{ episode['podcast_title'] }}{% endblock %}
+
+{% block content %}
+<article class="split">
+  <div>
+    <div class="small muted mb">
+      <a href="/podcast/{{ episode['podcast_slug'] }}">{{ episode['podcast_title'] }}</a>
+    </div>
+    <h1>{{ episode['title'] or 'Untitled episode' }}</h1>
+
+    <div class="meta row wrap-gap mt" style="font-size:13px;color:var(--text-faint)">
+      {% if episode['published_at'] %}<span>{{ episode['published_at']|datefmt }}</span>{% endif %}
+      {% if episode['duration_s'] %}<span>{{ episode['duration_s']|duration }}</span>{% endif %}
+      {% if episode['season'] %}<span>Season {{ episode['season'] }}</span>{% endif %}
+      {% if episode['episode_number'] %}<span>Episode {{ episode['episode_number'] }}</span>{% endif %}
+      {% if episode['explicit'] %}<span class="tag">Explicit</span>{% endif %}
+    </div>
+
+    {% if episode['availability'] != 'available' %}
+      <div class="notice error mt">
+        This episode is no longer in the podcast's feed. We've kept its details for
+        reference, but it may not be playable anywhere.
+        {% if episode['removed_at'] %}<span class="small">Noticed {{ episode['removed_at']|ago }}.</span>{% endif %}
+      </div>
+    {% endif %}
+
+    <div class="row wrap-gap mt">
+      {% if current_user %}
+        {{ save_button(episode_id=episode['id'], saved=is_saved) }}
+      {% else %}
+        <a class="btn" href="/login?next=/episode/{{ episode['public_id'] }}">Save</a>
+      {% endif %}
+    </div>
+
+    {% if episode['description'] %}
+      <section class="panel mt">
+        <h3>Episode notes</h3>
+        <p class="muted small">{{ episode['description'] }}</p>
+      </section>
+    {% endif %}
+
+    <section class="panel">
+      <h3>Ratings & reviews</h3>
+      {% if current_user %}
+        {{ review_form(episode_id=episode['id'], existing=my_review,
+                       next_url='/episode/' + episode['public_id']) }}
+        <hr style="border:0;border-top:1px solid var(--border);margin:16px 0">
+      {% else %}
+        <p class="small muted"><a href="/login">Sign in</a> to rate this episode.</p>
+      {% endif %}
+      {{ review_list(reviews) }}
+    </section>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <a href="/podcast/{{ episode['podcast_slug'] }}">
+        <div style="aspect-ratio:1;border-radius:var(--radius);overflow:hidden;border:1px solid var(--border);margin-bottom:12px">
+          {{ artwork(episode['image_url'] or episode['podcast_artwork'], episode['podcast_title']) }}
+        </div>
+      </a>
+      <h3><a href="/podcast/{{ episode['podcast_slug'] }}">{{ episode['podcast_title'] }}</a></h3>
+      {% if episode['podcast_author'] %}
+        <div class="small muted">{{ episode['podcast_author'] }}</div>
+      {% endif %}
+    </section>
+
+    {% if platform_links %}
+      <section class="panel">
+        <h3>Listen</h3>
+        {{ platform_buttons(platform_links, podcast_id=episode['podcast_id'],
+                            episode_id=episode['id']) }}
+        <p class="tiny muted mt">Opens on another service — Pod Hunter doesn't host audio.</p>
+      </section>
+    {% endif %}
+
+    {% if more_episodes %}
+      <section class="panel">
+        <h3>More from this show</h3>
+        {% for row in more_episodes %}
+          {% if row['id'] != episode['id'] %}
+            <div style="padding:8px 0;border-bottom:1px solid var(--border)">
+              <a class="small clamp-2" href="/episode/{{ row['public_id'] }}">{{ row['title'] }}</a>
+              <div class="tiny faint">{{ row['published_at']|ago }}</div>
+            </div>
+          {% endif %}
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    <section class="panel">
+      {{ report_form(episode_id=episode['id'], podcast_id=episode['podcast_id'],
+                     next_url='/episode/' + episode['public_id']) }}
+    </section>
+  </aside>
+</article>
+{% endblock %}

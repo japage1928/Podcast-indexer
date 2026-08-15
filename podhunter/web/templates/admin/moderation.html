@@ -1,0 +1,138 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Moderation{% endblock %}
+
+{% block admin_content %}
+<h1 class="mb">Moderation</h1>
+
+<section class="panel">
+  <h3>User reports <span class="faint" style="font-weight:400">{{ reports|length }}</span></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Reason</th><th>Target</th><th>Detail</th><th>Reporter</th><th>When</th><th></th></tr></thead>
+      <tbody>
+        {% for row in reports %}
+          <tr>
+            <td><span class="tag">{{ row['reason']|replace('_', ' ') }}</span></td>
+            <td class="truncate" style="max-width:200px">
+              {% if row['podcast_slug'] %}<a href="/podcast/{{ row['podcast_slug'] }}">{{ row['podcast_title'] }}</a>{% endif %}
+              {% if row['episode_title'] %}<div class="tiny faint">{{ row['episode_title'] }}</div>{% endif %}
+            </td>
+            <td class="small muted truncate" style="max-width:280px">{{ row['detail'] or '—' }}</td>
+            <td class="faint tiny">{{ row['reporter_email'] or 'anonymous' }}</td>
+            <td class="faint nowrap">{{ row['created_at']|ago }}</td>
+            <td>
+              <form method="post" action="/admin/moderation/act" class="row">
+                <input type="hidden" name="action" value="resolve_report">
+                <input type="hidden" name="report_id" value="{{ row['id'] }}">
+                <input type="text" name="resolution" placeholder="Resolution" style="width:120px">
+                <button class="btn sm" type="submit">Resolve</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="6" class="faint">Nothing open.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h3>Duplicate candidates <span class="faint" style="font-weight:400">{{ duplicates|length }}</span></h3>
+  <p class="tiny faint">
+    Detected automatically. High-confidence pairs were already merged; these are the
+    ones the scorer wasn't sure about.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Confidence</th><th>A</th><th>B</th><th>Signals</th><th></th></tr></thead>
+      <tbody>
+        {% for row in duplicates %}
+          <tr>
+            <td><strong>{{ '%.0f'|format(row['confidence'] * 100) }}%</strong></td>
+            <td><a href="/admin/podcast/{{ row['podcast_id'] }}">{{ row['left_title'] }}</a>
+                <div class="tiny faint">#{{ row['podcast_id'] }}</div></td>
+            <td><a href="/admin/podcast/{{ row['other_id'] }}">{{ row['right_title'] }}</a>
+                <div class="tiny faint">#{{ row['other_id'] }}</div></td>
+            <td><details><summary class="tiny faint" style="cursor:pointer">view</summary>
+                <pre>{{ row['signals'] }}</pre></details></td>
+            <td class="nowrap">
+              <form method="post" action="/admin/moderation/act" style="display:inline">
+                <input type="hidden" name="action" value="merge_duplicate">
+                <input type="hidden" name="candidate_id" value="{{ row['id'] }}">
+                <input type="hidden" name="source_id" value="{{ row['other_id'] }}">
+                <input type="hidden" name="target_id" value="{{ row['podcast_id'] }}">
+                <button class="btn sm" type="submit">Merge B→A</button>
+              </form>
+              <form method="post" action="/admin/moderation/act" style="display:inline">
+                <input type="hidden" name="action" value="dismiss_duplicate">
+                <input type="hidden" name="candidate_id" value="{{ row['id'] }}">
+                <button class="btn sm" type="submit">Not duplicates</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="5" class="faint">None open.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h3>Creator metadata submissions <span class="faint" style="font-weight:400">{{ submissions|length }}</span></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Podcast</th><th>Field</th><th>Proposed value</th><th>By</th><th></th></tr></thead>
+      <tbody>
+        {% for row in submissions %}
+          <tr>
+            <td><a href="/admin/podcast/{{ row['podcast_id'] }}">{{ row['podcast_title'] }}</a></td>
+            <td>{{ row['field'] }}</td>
+            <td class="small truncate" style="max-width:300px">{{ row['value'] }}</td>
+            <td class="faint tiny">{{ row['email'] }}</td>
+            <td class="nowrap">
+              {% for decision in ['approve', 'reject'] %}
+                <form method="post" action="/admin/moderation/act" style="display:inline">
+                  <input type="hidden" name="action" value="submission">
+                  <input type="hidden" name="submission_id" value="{{ row['id'] }}">
+                  <input type="hidden" name="decision" value="{{ decision }}">
+                  <button class="btn sm {{ 'primary' if decision == 'approve' else '' }}"
+                          type="submit">{{ decision|capitalize }}</button>
+                </form>
+              {% endfor %}
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="5" class="faint">Nothing pending.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h3>Reviews needing attention</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Podcast</th><th>Rating</th><th>Review</th><th>Author</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for row in reviews %}
+          <tr>
+            <td class="truncate" style="max-width:150px">{{ row['podcast_title'] or '—' }}</td>
+            <td class="rating-stars nowrap">{{ row['rating']|stars }}</td>
+            <td class="small truncate" style="max-width:260px">
+              {{ row['title'] or '' }} {{ row['body'] or '' }}</td>
+            <td class="faint tiny">{{ row['email'] }}</td>
+            <td><span class="tag">{{ row['status'] }}</span></td>
+            <td class="nowrap">
+              {% for status in ['published', 'hidden'] %}
+                <form method="post" action="/admin/moderation/act" style="display:inline">
+                  <input type="hidden" name="action" value="review_status">
+                  <input type="hidden" name="review_id" value="{{ row['id'] }}">
+                  <input type="hidden" name="status" value="{{ status }}">
+                  <button class="btn sm" type="submit">{{ status|capitalize }}</button>
+                </form>
+              {% endfor %}
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="6" class="faint">Nothing flagged.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{% block admin_title %}Admin{% endblock %} — Pod Hunter{% endblock %}
+{% block header_search %}<div class="grow"></div>{% endblock %}
+
+{% macro tab(href, label, count=0) %}
+  <a href="{{ href }}" {% if request.path == href %}class="active"{% endif %}>
+    {{ label }}{% if count %}<span class="count">{{ count }}</span>{% endif %}
+  </a>
+{% endmacro %}
+
+{% block content %}
+<nav class="admin-nav">
+  {{ tab('/admin/', 'Overview') }}
+  {{ tab('/admin/podcasts', 'Podcasts') }}
+  {{ tab('/admin/feeds', 'Feeds', queue_counts.feeds_review if queue_counts else 0) }}
+  {{ tab('/admin/moderation', 'Moderation',
+         (queue_counts.reports + queue_counts.duplicates + queue_counts.submissions)
+         if queue_counts else 0) }}
+  {{ tab('/admin/claims', 'Claims', queue_counts.claims if queue_counts else 0) }}
+  {{ tab('/admin/users', 'Users') }}
+  {{ tab('/admin/sponsored', 'Sponsored', queue_counts.campaigns if queue_counts else 0) }}
+  {{ tab('/admin/categories', 'Categories') }}
+  {{ tab('/admin/analytics', 'Analytics') }}
+  {{ tab('/admin/audit', 'Audit log') }}
+</nav>
+
+{% block admin_content %}{% endblock %}
+{% endblock %}

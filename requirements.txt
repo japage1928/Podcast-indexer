@@ -1,0 +1,3 @@
+# Pod Hunter runtime dependencies.
+# Everything else — HTTP, RSS parsing, search, scoring — is standard library.
+Flask>=3.0,<4.0

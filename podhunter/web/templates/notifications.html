@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Alerts — Pod Hunter{% endblock %}
+
+{% block content %}
+<div class="row-between mb">
+  <h1>Alerts</h1>
+  <a class="btn sm" href="/settings">Notification settings</a>
+</div>
+
+{% if notifications %}
+  {% for item in notifications %}
+    <article class="rowcard">
+      <div class="grow">
+        <div class="row-between">
+          <h3 style="font-size:15px">
+            {% if item['episode_public_id'] %}
+              <a href="/episode/{{ item['episode_public_id'] }}">{{ item['title'] }}</a>
+            {% elif item['podcast_slug'] %}
+              <a href="/podcast/{{ item['podcast_slug'] }}">{{ item['title'] }}</a>
+            {% else %}{{ item['title'] }}{% endif %}
+          </h3>
+          <span class="faint tiny">{{ item['created_at']|ago }}</span>
+        </div>
+        {% if item['body'] %}<div class="small muted">{{ item['body'] }}</div>{% endif %}
+        <span class="tag tiny mt">{{ item['kind']|replace('_', ' ') }}</span>
+      </div>
+    </article>
+  {% endfor %}
+{% else %}
+  <div class="empty">
+    <div class="big">🔔</div>
+    <h2>Nothing yet</h2>
+    <p class="muted">Follow some shows and we'll tell you when they publish.</p>
+  </div>
+{% endif %}
+{% endblock %}

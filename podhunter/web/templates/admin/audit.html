@@ -1,0 +1,32 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Audit log{% endblock %}
+
+{% block admin_content %}
+<div class="row-between wrap-gap mb">
+  <div>
+    <h1>Audit log</h1>
+    <p class="muted small">Every administrative action, with who did it and when.</p>
+  </div>
+  <form method="get" class="row">
+    <input type="text" name="entity" value="{{ entity }}" placeholder="Entity type" style="width:160px">
+    <button class="btn sm" type="submit">Filter</button>
+  </form>
+</div>
+
+<div class="table-wrap panel">
+  <table>
+    <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Detail</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="faint nowrap">{{ row['created_at']|datefmt('%b %-d %H:%M') }}</td>
+          <td class="tiny">{{ row['actor_email'] or 'system' }}</td>
+          <td><span class="tag">{{ row['action'] }}</span></td>
+          <td class="tiny">{{ row['entity_type'] }}{% if row['entity_id'] %} #{{ row['entity_id'] }}{% endif %}</td>
+          <td class="mono tiny truncate" style="max-width:340px">{{ row['detail'] or '' }}</td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="faint">Nothing logged yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

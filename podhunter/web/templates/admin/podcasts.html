@@ -1,0 +1,58 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Podcasts{% endblock %}
+
+{% block admin_content %}
+<div class="row-between wrap-gap mb">
+  <h1>Podcasts <span class="faint" style="font-weight:400">{{ total }}</span></h1>
+  <form method="get" class="row wrap-gap">
+    <input type="search" name="q" value="{{ query }}" placeholder="Title, author or slug"
+           style="width:220px">
+    <select name="status" style="width:auto">
+      <option value="">Any status</option>
+      {% for value in ['active','inactive','review','pending','rejected','feed_unavailable','merged'] %}
+        <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ value }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn sm" type="submit">Filter</button>
+  </form>
+</div>
+
+<div class="table-wrap panel">
+  <table>
+    <thead><tr>
+      <th>Title</th><th>Author</th><th>Status</th><th>Episodes</th>
+      <th>Quality</th><th>Popularity</th><th>Trending</th><th>Latest</th><th></th>
+    </tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>
+            <a href="/admin/podcast/{{ row['id'] }}">{{ row['title'] or '(untitled)' }}</a>
+            {% if row['merged_into'] %}<span class="tag">merged → #{{ row['merged_into'] }}</span>{% endif %}
+          </td>
+          <td class="faint truncate" style="max-width:160px">{{ row['author'] or '—' }}</td>
+          <td><span class="tag {{ 'ok' if row['status'] == 'active' else ('warn' if row['status'] in ('inactive','review','pending') else 'bad') }}">{{ row['status'] }}</span></td>
+          <td>{{ row['episode_count'] or 0 }}</td>
+          <td>{{ '%.2f'|format(row['quality_score'] or 0) }}</td>
+          <td>{{ '%.1f'|format(row['popularity'] or 0) }}</td>
+          <td>{{ '%.1f'|format(row['trending'] or 0) }}</td>
+          <td class="faint">{{ row['last_published']|ago or '—' }}</td>
+          <td><a class="btn sm" href="/podcast/{{ row['slug'] }}">View</a></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="9" class="faint">Nothing matches.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<nav class="pager">
+  {% if page > 1 %}
+    <a class="btn sm" href="?q={{ query }}&status={{ status }}&page={{ page - 1 }}">← Previous</a>
+  {% endif %}
+  <span class="btn sm" style="pointer-events:none">Page {{ page }}</span>
+  {% if total > page * per_page %}
+    <a class="btn sm" href="?q={{ query }}&status={{ status }}&page={{ page + 1 }}">Next →</a>
+  {% endif %}
+</nav>
+{% endblock %}

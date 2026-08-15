@@ -1,0 +1,61 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Users{% endblock %}
+
+{% block admin_content %}
+<div class="row-between wrap-gap mb">
+  <h1>Users</h1>
+  <form method="get" class="row">
+    <input type="search" name="q" value="{{ query }}" placeholder="Email or name" style="width:220px">
+    <button class="btn sm" type="submit">Search</button>
+  </form>
+</div>
+
+<div class="table-wrap panel">
+  <table>
+    <thead><tr>
+      <th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Follows</th>
+      <th>Reviews</th><th>Joined</th><th>Last seen</th><th></th>
+    </tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="truncate" style="max-width:200px">{{ row['email'] }}</td>
+          <td>{{ row['display_name'] or '—' }}</td>
+          <td>
+            <form method="post" class="row">
+              <input type="hidden" name="user_id" value="{{ row['id'] }}">
+              <input type="hidden" name="action" value="role">
+              <select name="role" style="width:auto;padding:3px 6px;font-size:12px"
+                      onchange="this.form.submit()">
+                {% for value in ['user','moderator','admin'] %}
+                  <option value="{{ value }}" {% if row['role'] == value %}selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+              </select>
+            </form>
+          </td>
+          <td><span class="tag {{ 'ok' if row['status'] == 'active' else 'bad' }}">{{ row['status'] }}</span></td>
+          <td>{{ row['follows'] }}</td>
+          <td>{{ row['reviews'] }}</td>
+          <td class="faint nowrap">{{ row['created_at']|ago }}</td>
+          <td class="faint nowrap">{{ row['last_seen_at']|ago or '—' }}</td>
+          <td class="nowrap">
+            <form method="post" style="display:inline">
+              <input type="hidden" name="user_id" value="{{ row['id'] }}">
+              <input type="hidden" name="action" value="{{ 'activate' if row['status'] != 'active' else 'suspend' }}">
+              <button class="btn sm" type="submit">
+                {{ 'Reinstate' if row['status'] != 'active' else 'Suspend' }}
+              </button>
+            </form>
+            <form method="post" style="display:inline"
+                  onsubmit="return confirm('Permanently delete this user and all their data?')">
+              <input type="hidden" name="user_id" value="{{ row['id'] }}">
+              <input type="hidden" name="action" value="delete">
+              <button class="btn sm danger" type="submit">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="9" class="faint">No users.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

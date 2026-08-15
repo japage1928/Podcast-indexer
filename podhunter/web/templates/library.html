@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import podcast_card, artwork %}
+{% block title %}Your library — Pod Hunter{% endblock %}
+
+{% block content %}
+<h1>Your library</h1>
+
+<div class="chips" style="justify-content:flex-start;margin:14px 0 20px">
+  <a class="chip {% if tab == 'following' %}on{% endif %}" href="/library?tab=following">
+    Following ({{ following|length }})
+  </a>
+  <a class="chip {% if tab == 'podcasts' %}on{% endif %}" href="/library?tab=podcasts">
+    Saved podcasts ({{ saved_podcasts|length }})
+  </a>
+  <a class="chip {% if tab == 'episodes' %}on{% endif %}" href="/library?tab=episodes">
+    Saved episodes ({{ saved_episodes|length }})
+  </a>
+</div>
+
+{% if tab == 'following' %}
+  <p class="small muted mb">
+    Following means Pod Hunter keeps these shows in your recommendations and can
+    alert you to new episodes. Saving is just a bookmark.
+  </p>
+  {% if following %}
+    <div class="grid">{% for row in following %}{{ podcast_card(row) }}{% endfor %}</div>
+  {% else %}
+    <div class="empty">
+      <div class="big">🎧</div>
+      <h2>You're not following anything yet</h2>
+      <p class="muted">Follow a show and its new episodes show up on your home page.</p>
+      <a class="btn primary mt" href="/charts/popular">Browse popular shows</a>
+    </div>
+  {% endif %}
+
+{% elif tab == 'podcasts' %}
+  {% if saved_podcasts %}
+    <div class="grid">{% for row in saved_podcasts %}{{ podcast_card(row) }}{% endfor %}</div>
+  {% else %}
+    <div class="empty"><div class="big">🔖</div><h2>No saved podcasts</h2></div>
+  {% endif %}
+
+{% else %}
+  {% if saved_episodes %}
+    {% for row in saved_episodes %}
+      <article class="rowcard">
+        <a class="art" href="/episode/{{ row['public_id'] }}">
+          {{ artwork(row['podcast_artwork'], row['podcast_title']) }}
+        </a>
+        <div class="grow">
+          <h3 style="font-size:15px" class="clamp-2">
+            <a href="/episode/{{ row['public_id'] }}">{{ row['title'] }}</a>
+          </h3>
+          <div class="small muted">
+            <a href="/podcast/{{ row['podcast_slug'] }}">{{ row['podcast_title'] }}</a>
+          </div>
+          <div class="meta">
+            {% if row['published_at'] %}<span>{{ row['published_at']|datefmt }}</span>{% endif %}
+            {% if row['duration_s'] %}<span>{{ row['duration_s']|duration }}</span>{% endif %}
+            <span>Saved {{ row['saved_at']|ago }}</span>
+            {% if row['availability'] != 'available' %}
+              <span class="tag warn">No longer available</span>
+            {% endif %}
+          </div>
+        </div>
+      </article>
+    {% endfor %}
+  {% else %}
+    <div class="empty"><div class="big">🔖</div><h2>No saved episodes</h2></div>
+  {% endif %}
+{% endif %}
+{% endblock %}

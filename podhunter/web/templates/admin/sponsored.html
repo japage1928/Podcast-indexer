@@ -1,0 +1,74 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Sponsored{% endblock %}
+
+{% block admin_content %}
+<h1 class="mb">Sponsored placement</h1>
+<p class="muted small mb">
+  Sponsored slots are fetched separately from organic results and rendered as
+  labelled placements. Nothing here feeds the relevance scorer — spend cannot move
+  an organic position.
+</p>
+
+<div class="split">
+  <div>
+    <div class="table-wrap panel">
+      <table>
+        <thead><tr>
+          <th>Campaign</th><th>Podcast</th><th>Placement</th><th>Target</th>
+          <th>Status</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th></th>
+        </tr></thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row['name'] }}</td>
+              <td class="truncate" style="max-width:150px">
+                <a href="/podcast/{{ row['podcast_slug'] }}">{{ row['podcast_title'] }}</a></td>
+              <td>{{ row['placement'] }}</td>
+              <td class="faint tiny">{{ row['target_query'] or 'any query' }}</td>
+              <td><span class="tag {{ 'ok' if row['status'] == 'active' else 'warn' }}">{{ row['status'] }}</span></td>
+              <td>{{ row['impressions'] }}</td>
+              <td>{{ row['clicks'] }}</td>
+              <td>{% if row['impressions'] %}{{ '%.1f'|format(row['clicks'] / row['impressions'] * 100) }}%{% else %}—{% endif %}</td>
+              <td class="nowrap">
+                {% for status in ['active', 'paused'] %}
+                  <form method="post" style="display:inline">
+                    <input type="hidden" name="campaign_id" value="{{ row['id'] }}">
+                    <input type="hidden" name="status" value="{{ status }}">
+                    <button class="btn sm {{ 'primary' if status == 'active' else '' }}"
+                            type="submit">{{ status|capitalize }}</button>
+                  </form>
+                {% endfor %}
+              </td>
+            </tr>
+          {% else %}<tr><td colspan="9" class="faint">No campaigns.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h3>New campaign</h3>
+      <form method="post">
+        <input type="hidden" name="action" value="create">
+        <div class="field"><label>Podcast slug</label>
+          <input type="text" name="slug" required placeholder="the-show-name"></div>
+        <div class="field"><label>Campaign name</label>
+          <input type="text" name="name" required></div>
+        <div class="field"><label>Placement</label>
+          <select name="placement">
+            <option value="search">Search results</option>
+            <option value="home">Home page</option>
+          </select></div>
+        <div class="field"><label>Target query contains (optional)</label>
+          <input type="text" name="target_query" placeholder="e.g. history"></div>
+        <div class="field-row">
+          <div class="field"><label>Starts</label><input type="date" name="starts_at"></div>
+          <div class="field"><label>Ends</label><input type="date" name="ends_at"></div>
+        </div>
+        <button class="btn primary" type="submit">Create (pending)</button>
+      </form>
+    </section>
+  </aside>
+</div>
+{% endblock %}

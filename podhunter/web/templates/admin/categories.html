@@ -1,0 +1,59 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Categories{% endblock %}
+
+{% block admin_content %}
+<h1 class="mb">Category taxonomy</h1>
+
+<div class="split">
+  <div class="table-wrap panel">
+    <table>
+      <thead><tr><th>Name</th><th>Slug</th><th>Podcasts</th><th>Onboarding</th><th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>
+              <form method="post" class="row">
+                <input type="hidden" name="action" value="update">
+                <input type="hidden" name="category_id" value="{{ row['id'] }}">
+                <input type="text" name="name" value="{{ row['name'] }}" style="width:170px">
+                <label class="check" style="margin:0">
+                  <input type="checkbox" name="is_interest" {% if row['is_interest'] %}checked{% endif %}>
+                </label>
+                <button class="btn sm" type="submit">Save</button>
+              </form>
+            </td>
+            <td class="mono tiny">{{ row['slug'] }}</td>
+            <td>{{ row['podcast_count'] }}</td>
+            <td>{{ 'yes' if row['is_interest'] else 'no' }}</td>
+            <td>
+              <form method="post"
+                    onsubmit="return confirm('Delete this category? Podcast assignments are removed.')">
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="category_id" value="{{ row['id'] }}">
+                <button class="btn sm danger" type="submit">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h3>Add category</h3>
+      <form method="post">
+        <input type="hidden" name="action" value="create">
+        <div class="field"><label>Name</label><input type="text" name="name" required></div>
+        <label class="check"><input type="checkbox" name="is_interest" checked>
+          Show in onboarding</label>
+        <button class="btn primary mt" type="submit">Create</button>
+      </form>
+      <p class="tiny faint mt">
+        Feed categories are mapped onto this taxonomy at ingest time. Adding a
+        category here does not retroactively reclassify — re-crawl to apply.
+      </p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

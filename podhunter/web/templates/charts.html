@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import podcast_card %}
+
+{% block title %}{{ 'Trending' if metric == 'trending' else 'Popular' }} — Pod Hunter{% endblock %}
+
+{% block content %}
+<div class="row-between wrap-gap mb">
+  <div>
+    <h1>{{ 'Trending' if metric == 'trending' else 'Popular' }} on Pod Hunter</h1>
+    <p class="muted small">
+      {% if metric == 'trending' %}
+        Shows with the fastest recent growth in Pod Hunter activity — not the biggest,
+        the ones accelerating. A small podcast gaining momentum belongs here.
+      {% else %}
+        Ranked by total activity on Pod Hunter: views, searches, saves, follows and
+        click-outs. These are our own numbers, not global download figures.
+      {% endif %}
+    </p>
+  </div>
+  <div class="row">
+    <a class="btn sm {% if metric == 'popular' %}on{% endif %}" href="/charts/popular">Popular</a>
+    <a class="btn sm {% if metric == 'trending' %}on{% endif %}" href="/charts/trending">Trending</a>
+  </div>
+</div>
+
+<div class="chips" style="justify-content:flex-start;margin-bottom:20px">
+  <a class="chip {% if not category %}on{% endif %}" href="/charts/{{ metric }}">All categories</a>
+  {% for row in categories %}
+    <a class="chip {% if category and category['slug'] == row['slug'] %}on{% endif %}"
+       href="/charts/{{ metric }}?category={{ row['slug'] }}">{{ row['name'] }}</a>
+  {% endfor %}
+</div>
+
+{% if rows %}
+  <div class="grid">
+    {% for row in rows %}{{ podcast_card(row) }}{% endfor %}
+  </div>
+{% else %}
+  <div class="empty">
+    <div class="big">📊</div>
+    <h2>Not enough activity yet</h2>
+    <p class="muted">
+      These charts are built from real behaviour on Pod Hunter, so they fill in as
+      people search and browse.
+    </p>
+  </div>
+{% endif %}
+{% endblock %}

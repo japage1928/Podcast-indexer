@@ -1,0 +1,92 @@
+{% extends "admin/base.html" %}
+{% block admin_title %}Feeds{% endblock %}
+
+{% block admin_content %}
+<h1 class="mb">Feeds</h1>
+
+<div class="split">
+  <div>
+    <div class="row-between wrap-gap mb">
+      <form method="get" class="row wrap-gap">
+        <input type="search" name="q" value="{{ query }}" placeholder="URL or podcast title"
+               style="width:230px">
+        <select name="status" style="width:auto">
+          <option value="">Any status</option>
+          {% for value in ['pending','active','review','invalid','rejected','unavailable','quarantined'] %}
+            <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ value }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn sm" type="submit">Filter</button>
+        <a class="btn sm" href="?failing=1">Failing only</a>
+      </form>
+    </div>
+
+    <div class="table-wrap panel">
+      <table>
+        <thead><tr>
+          <th>Feed</th><th>Podcast</th><th>Status</th><th>Quality</th>
+          <th>Fails</th><th>Last fetch</th><th>Next</th><th></th>
+        </tr></thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td class="truncate mono" style="max-width:260px">
+                <a href="/admin/feed/{{ row['id'] }}">{{ row['url'] }}</a>
+              </td>
+              <td class="truncate" style="max-width:150px">
+                {% if row['podcast_id'] %}
+                  <a href="/admin/podcast/{{ row['podcast_id'] }}">{{ row['podcast_title'] or '—' }}</a>
+                {% else %}<span class="faint">unattached</span>{% endif %}
+              </td>
+              <td><span class="tag {{ 'ok' if row['status'] == 'active' else ('warn' if row['status'] in ('pending','review') else 'bad') }}">{{ row['status'] }}</span></td>
+              <td>{{ '%.2f'|format(row['quality_score'] or 0) }}
+                  {% if row['quality_verdict'] %}<span class="faint tiny">{{ row['quality_verdict'] }}</span>{% endif %}</td>
+              <td>{% if row['consecutive_fails'] %}<span class="tag bad">{{ row['consecutive_fails'] }}</span>{% else %}0{% endif %}</td>
+              <td class="faint nowrap">{{ row['last_fetched_at']|ago or 'never' }}</td>
+              <td class="faint nowrap tiny">{{ row['next_crawl_at']|datefmt('%b %-d %H:%M') or '—' }}</td>
+              <td>
+                <form method="post" style="display:inline">
+                  <input type="hidden" name="action" value="crawl">
+                  <input type="hidden" name="feed_id" value="{{ row['id'] }}">
+                  <button class="btn sm" type="submit">Crawl</button>
+                </form>
+              </td>
+            </tr>
+          {% else %}<tr><td colspan="8" class="faint">No feeds.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h3>Add feeds</h3>
+      <form method="post">
+        <input type="hidden" name="action" value="add">
+        <div class="field">
+          <textarea name="urls" rows="5" placeholder="One feed URL per line"></textarea>
+        </div>
+        <button class="btn primary" type="submit">Add feeds</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h3>Health</h3>
+      <table>{% for key, value in health.items() %}
+        <tr><th>{{ key|replace('_',' ')|capitalize }}</th><td>{{ value }}</td></tr>{% endfor %}</table>
+    </section>
+
+    <section class="panel">
+      <h3>Discovery queue</h3>
+      {% if discovery %}
+        <table>{% for key, value in discovery.items() %}
+          <tr><th>{{ key|capitalize }}</th><td>{{ value }}</td></tr>{% endfor %}</table>
+      {% else %}<p class="faint small">Empty.</p>{% endif %}
+      <form method="post" action="/admin/crawler" class="mt">
+        <input type="hidden" name="mode" value="discover">
+        <button class="btn sm" type="submit">Process queue</button>
+      </form>
+    </section>
+  </aside>
+</div>
+{% endblock %}

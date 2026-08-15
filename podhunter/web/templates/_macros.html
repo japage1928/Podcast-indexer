@@ -1,0 +1,234 @@
+{# Shared components. Kept in one file so a card looks identical everywhere. #}
+
+{# Artwork with a real fallback. Podcast art is hotlinked from the publisher's
+   CDN and those URLs rot; without the onerror swap the listener gets a broken
+   image icon instead of a tile. #}
+{% macro artwork(url, title, cls='') %}
+  {% if url %}
+    <img src="{{ url }}" alt="" loading="lazy" class="{{ cls }}"
+         onerror="this.style.display='none';this.nextElementSibling.style.display='grid'">
+    <div class="art-fallback" style="display:none">{{ (title or '?')[:1]|upper }}</div>
+  {% else %}
+    <div class="art-fallback">{{ (title or '?')[:1]|upper }}</div>
+  {% endif %}
+{% endmacro %}
+
+
+{% macro podcast_card(row, dismissible=false, query='', position=0) %}
+  <div class="pcard">
+    <a href="/podcast/{{ row['slug'] }}"
+       {% if query %}data-track-click data-query="{{ query }}" data-position="{{ position }}"
+       data-podcast-id="{{ row['id'] }}"{% endif %}>
+      <div class="art">{{ artwork(row['artwork_url'], row['title']) }}</div>
+      <div class="title clamp-2">{{ row['title'] or 'Untitled' }}</div>
+      <div class="sub truncate">
+        {{ row['author'] or '' }}{% if row['episode_count'] %} · {{ row['episode_count'] }} ep{% endif %}
+      </div>
+    </a>
+    {% if dismissible and current_user %}
+      <button class="dismiss" data-dismiss="not_interested" data-podcast-id="{{ row['id'] }}"
+              title="Not interested" aria-label="Not interested in {{ row['title'] }}">×</button>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+
+{% macro episode_card(row) %}
+  <div class="pcard">
+    <a href="/episode/{{ row['public_id'] }}">
+      <div class="art">
+        {{ artwork(row['podcast_artwork'], row['podcast_title']) }}
+      </div>
+      <div class="title clamp-2">{{ row['title'] or 'Untitled episode' }}</div>
+      <div class="sub truncate">{{ row['podcast_title'] or '' }}</div>
+      <div class="sub">{{ row['published_at']|ago }}</div>
+    </a>
+  </div>
+{% endmacro %}
+
+
+{% macro podcast_row(hit, query='', position=0) %}
+  <article class="rowcard lg">
+    <a class="art" href="/podcast/{{ hit.slug }}"
+       data-track-click data-query="{{ query }}" data-position="{{ position }}"
+       data-podcast-id="{{ hit.podcast_id }}">
+      {{ artwork(hit.artwork_url, hit.title) }}
+    </a>
+    <div class="grow">
+      <div class="row-between">
+        <h3><a href="/podcast/{{ hit.slug }}">{{ hit.title }}</a></h3>
+        {% if hit.sponsored %}<span class="tag sponsor">Sponsored</span>{% endif %}
+      </div>
+      {% if hit.author %}<div class="small muted">{{ hit.author }}</div>{% endif %}
+      {% if hit.description %}
+        <div class="small muted clamp-2 mt">{{ hit.description|truncate_words(34) }}</div>
+      {% endif %}
+      <div class="meta">
+        {% if hit.status == 'inactive' %}<span class="tag warn">Inactive</span>{% endif %}
+        {% for name in hit.categories[:2] %}<span class="tag">{{ name }}</span>{% endfor %}
+        {% if hit.episode_count %}<span>{{ hit.episode_count }} episodes</span>{% endif %}
+        {% if hit.last_published %}<span>Latest {{ hit.last_published|ago }}</span>{% endif %}
+        {% if hit.review_count %}
+          <span class="rating-stars">{{ hit.rating_avg|stars }}</span>
+          <span>({{ hit.review_count }})</span>
+        {% endif %}
+      </div>
+    </div>
+  </article>
+{% endmacro %}
+
+
+{% macro episode_row(hit, query='', position=0) %}
+  <article class="rowcard">
+    <a class="art" href="/episode/{{ hit.public_id }}">
+      {{ artwork(hit.artwork_url, hit.podcast_title) }}
+    </a>
+    <div class="grow">
+      <h3 class="clamp-2" style="font-size:15px">
+        <a href="/episode/{{ hit.public_id }}"
+           data-track-click data-query="{{ query }}" data-position="{{ position }}"
+           data-episode-id="{{ hit.episode_id }}">{{ hit.title }}</a>
+      </h3>
+      <div class="small muted">
+        <a href="/podcast/{{ hit.podcast_slug }}">{{ hit.podcast_title }}</a>
+      </div>
+      {% if hit.description %}
+        <div class="small muted clamp-2 mt">{{ hit.description|truncate_words(28) }}</div>
+      {% endif %}
+      <div class="meta">
+        {% if hit.published_at %}<span>{{ hit.published_at|datefmt }}</span>{% endif %}
+        {% if hit.duration_s %}<span>{{ hit.duration_s|duration }}</span>{% endif %}
+        {% if hit.availability != 'available' %}
+          <span class="tag warn">No longer available</span>
+        {% endif %}
+      </div>
+    </div>
+  </article>
+{% endmacro %}
+
+
+{% macro save_button(podcast_id=None, episode_id=None, saved=false, size='') %}
+  <button class="btn {{ size }} {% if saved %}on{% endif %}" data-toggle="save"
+          data-on="{{ '1' if saved else '0' }}"
+          data-label-on="Saved" data-label-off="Save"
+          {% if podcast_id %}data-podcast-id="{{ podcast_id }}"{% endif %}
+          {% if episode_id %}data-episode-id="{{ episode_id }}"{% endif %}>
+    <span data-label>{{ 'Saved' if saved else 'Save' }}</span>
+  </button>
+{% endmacro %}
+
+
+{% macro follow_button(podcast_id, following=false) %}
+  <button class="btn {% if following %}on{% else %}primary{% endif %}" data-toggle="follow"
+          data-on="{{ '1' if following else '0' }}"
+          data-label-on="Following" data-label-off="Follow"
+          data-podcast-id="{{ podcast_id }}">
+    <span data-label>{{ 'Following' if following else 'Follow' }}</span>
+  </button>
+{% endmacro %}
+
+
+{% macro platform_buttons(links, podcast_id=None, episode_id=None, campaign_id=None) %}
+  <div class="row wrap-gap">
+    {% for link in links %}
+      <a class="btn sm" rel="nofollow noopener" target="_blank"
+         href="/go?url={{ link['url']|urlencode }}&platform={{ link['platform'] }}{% if podcast_id %}&podcast_id={{ podcast_id }}{% endif %}{% if episode_id %}&episode_id={{ episode_id }}{% endif %}{% if campaign_id %}&campaign_id={{ campaign_id }}{% endif %}">
+        {{ link['platform']|platform_label }}{% if link['source'] == 'search' %} <span class="faint">↗</span>{% endif %}
+      </a>
+    {% endfor %}
+  </div>
+  {% if links|selectattr('source', 'equalto', 'search')|list %}
+    <div class="tiny muted mt">↗ opens a search on that platform — we only link to pages we can verify.</div>
+  {% endif %}
+{% endmacro %}
+
+
+{% macro review_list(reviews) %}
+  {% for review in reviews %}
+    <div class="review">
+      <div class="row-between">
+        <div class="row">
+          <strong class="small">{{ review['display_name'] or 'Listener' }}</strong>
+          <span class="rating-stars small">{{ review['rating']|stars }}</span>
+        </div>
+        <span class="faint">{{ review['created_at']|ago }}</span>
+      </div>
+      {% if review['title'] %}<div class="small" style="font-weight:600">{{ review['title'] }}</div>{% endif %}
+      {% if review['body'] %}<div class="small muted">{{ review['body'] }}</div>{% endif %}
+    </div>
+  {% else %}
+    <p class="faint">No reviews yet.</p>
+  {% endfor %}
+{% endmacro %}
+
+
+{% macro review_form(podcast_id=None, episode_id=None, existing=None, next_url='/') %}
+  <form method="post" action="/review">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    {% if podcast_id %}<input type="hidden" name="podcast_id" value="{{ podcast_id }}">{% endif %}
+    {% if episode_id %}<input type="hidden" name="episode_id" value="{{ episode_id }}">{% endif %}
+    <div class="field">
+      <label>Your rating</label>
+      <div class="rate-input">
+        {% for value in [5, 4, 3, 2, 1] %}
+          <input type="radio" id="r{{ podcast_id or 0 }}_{{ episode_id or 0 }}_{{ value }}"
+                 name="rating" value="{{ value }}"
+                 {% if existing and existing['rating'] == value %}checked{% endif %} required>
+          <label for="r{{ podcast_id or 0 }}_{{ episode_id or 0 }}_{{ value }}"
+                 title="{{ value }} stars">★</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="field">
+      <input type="text" name="title" placeholder="Headline (optional)" maxlength="200"
+             value="{{ existing['title'] if existing else '' }}">
+    </div>
+    <div class="field">
+      <textarea name="body" rows="3" placeholder="What did you think?"
+                maxlength="5000">{{ existing['body'] if existing else '' }}</textarea>
+    </div>
+    <div class="row">
+      <button class="btn primary" type="submit">{{ 'Update review' if existing else 'Post review' }}</button>
+      {% if existing %}
+        <button class="btn danger sm" type="submit" formaction="/review/{{ existing['id'] }}/delete">
+          Delete
+        </button>
+      {% endif %}
+    </div>
+  </form>
+{% endmacro %}
+
+
+{% macro pager(page, has_more, base) %}
+  <nav class="pager">
+    {% if page > 1 %}<a class="btn sm" href="{{ base }}&page={{ page - 1 }}">← Previous</a>{% endif %}
+    <span class="btn sm" style="pointer-events:none">Page {{ page }}</span>
+    {% if has_more %}<a class="btn sm" href="{{ base }}&page={{ page + 1 }}">Next →</a>{% endif %}
+  </nav>
+{% endmacro %}
+
+
+{% macro report_form(podcast_id=None, episode_id=None, next_url='/') %}
+  <details class="mt">
+    <summary class="small muted" style="cursor:pointer">Report a problem</summary>
+    <form method="post" action="/report" class="mt">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      {% if podcast_id %}<input type="hidden" name="podcast_id" value="{{ podcast_id }}">{% endif %}
+      {% if episode_id %}<input type="hidden" name="episode_id" value="{{ episode_id }}">{% endif %}
+      <div class="field">
+        <select name="reason">
+          <option value="incorrect_info">Incorrect information</option>
+          <option value="broken_link">Broken link or feed</option>
+          <option value="duplicate">Duplicate podcast</option>
+          <option value="spam">Spam</option>
+          <option value="inappropriate">Inappropriate content</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <textarea name="detail" rows="2" placeholder="Anything else we should know?"></textarea>
+      </div>
+      <button class="btn sm" type="submit">Send report</button>
+    </form>
+  </details>
+{% endmacro %}
